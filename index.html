@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jatin Caption Machine</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --text:#eef0f4; --muted:#9aa3b2; --accent:#ffb800; --line:#2a2f3a; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#f5f6f8; --card:#ffffff; --text:#161a22; --muted:#5b6575; --line:#dfe3ea; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:640px; margin:0 auto; padding:32px 18px 60px; }
+  h1 { font-size:1.7rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:14px 0 6px; }
+  input, select, textarea { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
+  .row { display:flex; gap:12px; } .row > div { flex:1; }
+  button { margin-top:18px; width:100%; padding:13px; border:0; border-radius:10px; background:var(--accent); color:#1a1300; font-weight:700; font-size:1rem; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  #status { margin-top:16px; color:var(--muted); min-height:1.4em; }
+  #result { display:none; margin-top:18px; }
+  textarea { height:260px; font-family:ui-monospace,Menlo,monospace; font-size:.85rem; }
+  .dl { display:flex; gap:10px; } .dl button { margin-top:10px; }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Jatin Caption Machine</h1>
+  <p class="sub">Paste a video link. Get captions (.srt and .vtt).</p>
+
+  <div class="card">
+    <label for="url">Video link (direct .mp4 link works best)</label>
+    <input id="url" type="url" placeholder="https://example.com/video.mp4">
+
+    <div class="row">
+      <div>
+        <label for="model">Accuracy</label>
+        <select id="model">
+          <option value="tiny">Tiny (fastest)</option>
+          <option value="base">Base</option>
+          <option value="small" selected>Small (recommended)</option>
+          <option value="medium">Medium (slow, accurate)</option>
+        </select>
+      </div>
+      <div>
+        <label for="lang">Language</label>
+        <select id="lang">
+          <option value="">Auto-detect</option>
+          <option value="hi">Hindi / Hinglish</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </div>
+
+    <label for="code">Access code (if set)</label>
+    <input id="code" type="password" placeholder="Optional">
+
+    <button id="go">Generate captions</button>
+    <div id="status"></div>
+  </div>
+
+  <div id="result" class="card">
+    <label for="out">Your captions (.srt)</label>
+    <textarea id="out" readonly></textarea>
+    <div class="dl">
+      <button class="ghost" id="dlSrt">Download .srt</button>
+      <button class="ghost" id="dlVtt">Download .vtt</button>
+    </div>
+  </div>
+</main>
+
+<script>
+const REPO = "ExoticInsaan/jatin-caption-machine";
+const $ = id => document.getElementById(id);
+let srtText = "", vttText = "";
+
+function save(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = name; a.click();
+}
+$("dlSrt").onclick = () => save("captions.srt", srtText);
+$("dlVtt").onclick = () => save("captions.vtt", vttText);
+
+async function fetchFile(jobId, ext) {
+  const url = `https://raw.githubusercontent.com/${REPO}/results/jobs/${jobId}/video.${ext}?t=${Date.now()}`;
+  const r = await fetch(url, { cache: "no-store" });
+  return r.ok ? r.text() : null;
+}
+
+$("go").onclick = async () => {
+  const btn = $("go"), status = $("status");
+  $("result").style.display = "none";
+  btn.disabled = true; status.textContent = "Starting the job...";
+  try {
+    const r = await fetch("/api/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ videoUrl: $("url").value.trim(), model: $("model").value, language: $("lang").value, code: $("code").value }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || "Could not start");
+
+    const started = Date.now();
+    status.textContent = "Working on it. This usually takes 2 to 10 minutes...";
+    const timer = setInterval(async () => {
+      const mins = Math.floor((Date.now() - started) / 60000);
+      status.textContent = `Working on it... (${mins} min elapsed)`;
+      try {
+        const srt = await fetchFile(data.jobId, "srt");
+        if (srt) {
+          clearInterval(timer);
+          srtText = srt; vttText = (await fetchFile(data.jobId, "vtt")) || "";
+          $("out").value = srtText;
+          $("result").style.display = "block";
+          status.textContent = "Done!";
+          btn.disabled = false;
+        } else if (Date.now() - started > 45 * 60000) {
+          clearInterval(timer);
+          status.textContent = "Taking too long. Check the Actions tab on GitHub for errors.";
+          btn.disabled = false;
+        }
+      } catch (e) { /* keep polling */ }
+    }, 10000);
+  } catch (e) {
+    status.textContent = "Error: " + e.message;
+    btn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
