@@ -1,0 +1,64 @@
+name: Jatin Caption Machine
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Direct video link (mp4 etc.) or a supported page link"
+        required: true
+        type: string
+      model:
+        description: "Whisper model (tiny, base, small, medium, large-v3)"
+        required: true
+        default: "small"
+        type: choice
+        options: [tiny, base, small, medium, large-v3]
+      language:
+        description: "Language code (hi, en...). Leave empty to auto-detect"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  caption:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install ffmpeg and Python deps
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg
+          pip install -r requirements.txt yt-dlp
+
+      - name: Download video
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          mkdir -p input
+          yt-dlp -o "input/video.%(ext)s" "$VIDEO_URL" || curl -L -o input/video.mp4 "$VIDEO_URL"
+          ls -lh input
+
+      - name: Generate captions
+        env:
+          MODEL: ${{ inputs.model }}
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          VIDEO=$(ls input/* | head -n 1)
+          if [ -n "$LANGUAGE" ]; then
+            python caption.py "$VIDEO" --model "$MODEL" --language "$LANGUAGE"
+          else
+            python caption.py "$VIDEO" --model "$MODEL"
+          fi
+
+      - name: Upload captions
+        uses: actions/upload-artifact@v4
+        with:
+          name: captions
+          path: captions/
