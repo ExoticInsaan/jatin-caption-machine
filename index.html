@@ -5,36 +5,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Jatin Caption Machine</title>
 <style>
-  :root { --bg:#0f1115; --card:#181b22; --text:#eef0f4; --muted:#9aa3b2; --accent:#ffb800; --line:#2a2f3a; }
+  :root { --bg:#0f1115; --card:#181b22; --text:#eef0f4; --muted:#9aa3b2; --accent:#ffb800; --line:#2a2f3a; --bad:#ff6b6b; }
   @media (prefers-color-scheme: light) {
     :root { --bg:#f5f6f8; --card:#ffffff; --text:#161a22; --muted:#5b6575; --line:#dfe3ea; }
   }
   * { box-sizing:border-box; }
   body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:640px; margin:0 auto; padding:32px 18px 60px; }
+  main { max-width:640px; margin:0 auto; padding:28px 18px 60px; }
   h1 { font-size:1.7rem; margin:0 0 4px; }
-  .sub { color:var(--muted); margin:0 0 22px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
   label { display:block; font-size:.85rem; color:var(--muted); margin:14px 0 6px; }
-  input, select, textarea { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
+  input[type=url], input[type=password], select { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
+  .pick { display:block; text-align:center; padding:26px 12px; border:2px dashed var(--line); border-radius:12px; cursor:pointer; color:var(--muted); margin:0; font-size:1rem; }
+  .pick strong { color:var(--text); display:block; font-size:1.05rem; margin-bottom:4px; }
+  .pick.has { border-color:var(--accent); }
+  input[type=file] { display:none; }
   .row { display:flex; gap:12px; } .row > div { flex:1; }
-  button { margin-top:18px; width:100%; padding:13px; border:0; border-radius:10px; background:var(--accent); color:#1a1300; font-weight:700; font-size:1rem; cursor:pointer; }
+  button, .btn { margin-top:16px; width:100%; padding:13px; border:0; border-radius:10px; background:var(--accent); color:#1a1300; font-weight:700; font-size:1rem; cursor:pointer; text-align:center; text-decoration:none; display:block; }
   button:disabled { opacity:.6; cursor:default; }
-  #status { margin-top:16px; color:var(--muted); min-height:1.4em; }
-  #result { display:none; margin-top:18px; }
-  textarea { height:260px; font-family:ui-monospace,Menlo,monospace; font-size:.85rem; }
-  .dl { display:flex; gap:10px; } .dl button { margin-top:10px; }
   .ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  video { width:100%; max-height:70vh; border-radius:10px; background:#000; margin-top:14px; }
+  .bar { height:8px; background:var(--line); border-radius:6px; overflow:hidden; margin-top:14px; display:none; }
+  .bar > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+  #status { margin-top:14px; color:var(--muted); min-height:1.4em; }
+  #status.err { color:var(--bad); }
+  #result { display:none; }
+  .links { display:flex; gap:10px; } .links a { flex:1; }
+  details { margin-top:14px; color:var(--muted); } summary { cursor:pointer; }
 </style>
 </head>
 <body>
 <main>
   <h1>Jatin Caption Machine</h1>
-  <p class="sub">Paste a video link. Get captions (.srt and .vtt).</p>
+  <p class="sub">Pick a video from your gallery. Get it back with captions burned in.</p>
 
   <div class="card">
-    <label for="url">Video link (direct .mp4 link works best)</label>
-    <input id="url" type="url" placeholder="https://example.com/video.mp4">
+    <label class="pick" id="pickBox" for="file">
+      <strong id="pickTitle">Choose a video</strong>
+      <span id="pickHint">Tap to open your gallery (up to 500 MB)</span>
+    </label>
+    <input id="file" type="file" accept="video/*">
+    <video id="preview" controls playsinline style="display:none"></video>
 
     <div class="row">
       <div>
@@ -43,7 +55,7 @@
           <option value="tiny">Tiny (fastest)</option>
           <option value="base">Base</option>
           <option value="small" selected>Small (recommended)</option>
-          <option value="medium">Medium (slow, accurate)</option>
+          <option value="medium">Medium (slow, best)</option>
         </select>
       </div>
       <div>
@@ -56,81 +68,125 @@
       </div>
     </div>
 
-    <label for="code">Access code (if set)</label>
-    <input id="code" type="password" placeholder="Optional">
+    <label for="code">Access code</label>
+    <input id="code" type="password" placeholder="Enter your access code">
 
-    <button id="go">Generate captions</button>
+    <details>
+      <summary>Or use a video link instead</summary>
+      <label for="url">Direct video link</label>
+      <input id="url" type="url" placeholder="https://example.com/video.mp4">
+    </details>
+
+    <button id="go">Add captions</button>
+    <div class="bar" id="bar"><div id="fill"></div></div>
     <div id="status"></div>
   </div>
 
   <div id="result" class="card">
-    <label for="out">Your captions (.srt)</label>
-    <textarea id="out" readonly></textarea>
-    <div class="dl">
-      <button class="ghost" id="dlSrt">Download .srt</button>
-      <button class="ghost" id="dlVtt">Download .vtt</button>
+    <strong>Your captioned video</strong>
+    <video id="outVideo" controls playsinline></video>
+    <a class="btn" id="dlVideo" href="#">Download video</a>
+    <div class="links">
+      <a class="btn ghost" id="dlSrt" href="#">.srt</a>
+      <a class="btn ghost" id="dlVtt" href="#">.vtt</a>
     </div>
   </div>
 </main>
 
-<script>
-const REPO = "ExoticInsaan/jatin-caption-machine";
+<script type="module">
+import { upload } from "https://esm.sh/@vercel/blob@1/client";
+
 const $ = id => document.getElementById(id);
-let srtText = "", vttText = "";
+const MAX = 500 * 1024 * 1024;
+let timer = null;
 
-function save(name, text) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  a.download = name; a.click();
-}
-$("dlSrt").onclick = () => save("captions.srt", srtText);
-$("dlVtt").onclick = () => save("captions.vtt", vttText);
+function setStatus(msg, isErr = false) { $("status").textContent = msg; $("status").className = isErr ? "err" : ""; }
+function newJobId() { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, "0")).join(""); }
+function dlLink(url) { return url + (url.includes("?") ? "&" : "?") + "download=1"; }
 
-async function fetchFile(jobId, ext) {
-  const url = `https://raw.githubusercontent.com/${REPO}/results/jobs/${jobId}/video.${ext}?t=${Date.now()}`;
-  const r = await fetch(url, { cache: "no-store" });
-  return r.ok ? r.text() : null;
-}
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0];
+  if (!f) return;
+  $("pickTitle").textContent = f.name;
+  $("pickHint").textContent = (f.size / 1048576).toFixed(1) + " MB. Tap to change";
+  $("pickBox").classList.add("has");
+  $("preview").src = URL.createObjectURL(f);
+  $("preview").style.display = "block";
+});
 
-$("go").onclick = async () => {
-  const btn = $("go"), status = $("status");
+$("go").addEventListener("click", async () => {
+  const btn = $("go");
+  const file = $("file").files[0];
+  const link = $("url").value.trim();
+  if (!file && !link) return setStatus("Please choose a video first.", true);
+  if (file && file.size > MAX) return setStatus("That video is over 500 MB. Please pick a smaller one.", true);
+
+  clearInterval(timer);
   $("result").style.display = "none";
-  btn.disabled = true; status.textContent = "Starting the job...";
+  btn.disabled = true;
+  const jobId = newJobId();
+  const code = $("code").value;
+
   try {
+    let videoUrl = link;
+    if (file) {
+      $("bar").style.display = "block"; $("fill").style.width = "0%";
+      setStatus("Uploading your video...");
+      const safe = (file.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(-90)) || "video.mp4";
+      const blob = await upload(`inputs/${jobId}/${safe}`, file, {
+        access: "public",
+        contentType: file.type || "video/mp4",
+        handleUploadUrl: "/api/blob-upload",
+        clientPayload: JSON.stringify({ kind: "input", code }),
+        multipart: file.size > 20 * 1048576,
+        onUploadProgress: p => { $("fill").style.width = p.percentage + "%"; setStatus(`Uploading your video... ${Math.round(p.percentage)}%`); },
+      });
+      videoUrl = blob.url;
+    }
+
+    setStatus("Starting...");
     const r = await fetch("/api/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ videoUrl: $("url").value.trim(), model: $("model").value, language: $("lang").value, code: $("code").value }),
+      body: JSON.stringify({ videoUrl, model: $("model").value, language: $("lang").value, code, jobId }),
     });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error || "Could not start");
 
     const started = Date.now();
-    status.textContent = "Working on it. This usually takes 2 to 10 minutes...";
-    const timer = setInterval(async () => {
+    setStatus("Adding captions. This usually takes 3 to 15 minutes. You can keep this page open.");
+    timer = setInterval(async () => {
       const mins = Math.floor((Date.now() - started) / 60000);
-      status.textContent = `Working on it... (${mins} min elapsed)`;
       try {
-        const srt = await fetchFile(data.jobId, "srt");
-        if (srt) {
+        const s = await (await fetch(`/api/status?jobId=${data.jobId}`, { cache: "no-store" })).json();
+        if (s.state === "done") {
           clearInterval(timer);
-          srtText = srt; vttText = (await fetchFile(data.jobId, "vtt")) || "";
-          $("out").value = srtText;
+          $("outVideo").src = s.video;
+          $("dlVideo").href = dlLink(s.video);
+          $("dlSrt").href = s.srt ? dlLink(s.srt) : "#";
+          $("dlVtt").href = s.vtt ? dlLink(s.vtt) : "#";
           $("result").style.display = "block";
-          status.textContent = "Done!";
+          $("bar").style.display = "none";
+          setStatus("Done!");
           btn.disabled = false;
-        } else if (Date.now() - started > 45 * 60000) {
+        } else if (s.state === "error") {
           clearInterval(timer);
-          status.textContent = "Taking too long. Check the Actions tab on GitHub for errors.";
+          setStatus(s.message || "Something went wrong.", true);
           btn.disabled = false;
+        } else if (Date.now() - started > 100 * 60000) {
+          clearInterval(timer);
+          setStatus("This is taking too long. Please try a shorter video.", true);
+          btn.disabled = false;
+        } else {
+          setStatus(`Adding captions... (${mins} min elapsed)`);
         }
       } catch (e) { /* keep polling */ }
-    }, 10000);
+    }, 8000);
   } catch (e) {
-    status.textContent = "Error: " + e.message;
+    setStatus("Error: " + e.message, true);
     btn.disabled = false;
   }
-};
+});
 </script>
 </body>
 </html>

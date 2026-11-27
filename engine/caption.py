@@ -11,10 +11,7 @@ from faster_whisper import WhisperModel
 
 def extract_audio(video: Path, wav: Path) -> None:
     """Pull 16 kHz mono audio out of the video using ffmpeg."""
-    cmd = [
-        "ffmpeg", "-y", "-i", str(video),
-        "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", str(wav),
-    ]
+    cmd = ["ffmpeg", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", str(wav)]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(f"ffmpeg failed:\n{result.stderr[-800:]}")
@@ -29,17 +26,59 @@ def fmt_time(seconds: float, vtt: bool = False) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
 
 
-def write_srt(segments, path: Path) -> None:
+def build_cues(segments, max_words=6, max_chars=36, max_dur=3.2, max_gap=0.7):
+    """Split long sentences into short, reel-style caption lines."""
+    cues = []
+    if max_words <= 0:
+        for s in segments:
+            t = s.text.strip()
+            if t:
+                cues.append([s.start, s.end, t])
+    else:
+        def flush(cur):
+            text = "".join(x.word for x in cur).strip()
+            if text:
+                cues.append([cur[0].start, cur[-1].end, text])
+
+        for seg in segments:
+            words = list(getattr(seg, "words", None) or [])
+            if not words:
+                t = seg.text.strip()
+                if t:
+                    cues.append([seg.start, seg.end, t])
+                continue
+            cur = []
+            for w in words:
+                if cur:
+                    too_long = len("".join(x.word for x in cur) + w.word) > max_chars
+                    if (len(cur) >= max_words or too_long
+                            or w.end - cur[0].start > max_dur
+                            or w.start - cur[-1].end > max_gap):
+                        flush(cur)
+                        cur = []
+                cur.append(w)
+            if cur:
+                flush(cur)
+
+    for i, c in enumerate(cues):
+        end = c[1] + 0.15
+        if i + 1 < len(cues):
+            end = min(end, cues[i + 1][0])
+        c[1] = end if end > c[0] else c[0] + 0.3
+    return [tuple(c) for c in cues]
+
+
+def write_srt(cues, path: Path) -> None:
     lines = []
-    for i, seg in enumerate(segments, 1):
-        lines += [str(i), f"{fmt_time(seg.start)} --> {fmt_time(seg.end)}", seg.text.strip(), ""]
+    for i, (a, b, text) in enumerate(cues, 1):
+        lines += [str(i), f"{fmt_time(a)} --> {fmt_time(b)}", text, ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
-def write_vtt(segments, path: Path) -> None:
+def write_vtt(cues, path: Path) -> None:
     lines = ["WEBVTT", ""]
-    for seg in segments:
-        lines += [f"{fmt_time(seg.start, True)} --> {fmt_time(seg.end, True)}", seg.text.strip(), ""]
+    for a, b, text in cues:
+        lines += [f"{fmt_time(a, True)} --> {fmt_time(b, True)}", text, ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -48,6 +87,7 @@ def main() -> None:
     p.add_argument("video", type=Path, help="Path to the video file")
     p.add_argument("--model", default="small", help="tiny | base | small | medium | large-v3")
     p.add_argument("--language", default=None, help="e.g. en, hi. Leave empty to auto-detect")
+    p.add_argument("--max-words", type=int, default=6, help="Max words per caption line (0 = whole sentences)")
     p.add_argument("--out", type=Path, default=Path("captions"), help="Output folder")
     args = p.parse_args()
 
@@ -62,15 +102,20 @@ def main() -> None:
 
         print(f"2/3 Transcribing with Whisper ({args.model})...")
         model = WhisperModel(args.model, device="cpu", compute_type="int8")
-        segments, info = model.transcribe(str(wav), language=args.language, vad_filter=True)
+        segments, info = model.transcribe(
+            str(wav), language=args.language, vad_filter=True, word_timestamps=args.max_words > 0
+        )
         segments = list(segments)
         print(f"    Detected language: {info.language} ({info.language_probability:.0%})")
 
     print("3/3 Writing caption files...")
+    cues = build_cues(segments, args.max_words)
+    if not cues:
+        sys.exit("No speech was found in this video.")
     stem = args.video.stem
-    write_srt(segments, args.out / f"{stem}.srt")
-    write_vtt(segments, args.out / f"{stem}.vtt")
-    print(f"Done! Saved to {args.out}/{stem}.srt and .vtt")
+    write_srt(cues, args.out / f"{stem}.srt")
+    write_vtt(cues, args.out / f"{stem}.vtt")
+    print(f"Done! {len(cues)} caption lines saved to {args.out}/{stem}.srt and .vtt")
 
 
 if __name__ == "__main__":

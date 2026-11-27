@@ -1,6 +1,6 @@
 {
   "framework": null,
   "buildCommand": "",
-  "installCommand": "",
-  "outputDirectory": "."
+  "outputDirectory": ".",
+  "crons": [{ "path": "/api/cleanup", "schedule": "0 3 * * *" }]
 }

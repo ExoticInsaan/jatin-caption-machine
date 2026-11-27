@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       video_url:
-        description: "Direct video link (mp4 etc.) or a supported page link"
+        description: "Video link"
         required: true
         type: string
       model:
@@ -19,18 +19,28 @@ on:
         default: ""
         type: string
       job_id:
-        description: "Job id (set automatically by the web page). Leave empty when running by hand"
+        description: "Set automatically by the web page"
+        required: false
+        default: ""
+        type: string
+      site_url:
+        description: "Set automatically by the web page"
+        required: false
+        default: ""
+        type: string
+      result_key:
+        description: "Set automatically by the web page"
         required: false
         default: ""
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   caption:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -40,18 +50,33 @@ jobs:
           cache: pip
           cache-dependency-path: engine/requirements.txt
 
-      - name: Install ffmpeg and Python deps
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install tools
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg fonts-noto-core
           pip install -r engine/requirements.txt yt-dlp
+          npm install --prefix engine --silent
+
+      - name: Cache Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-${{ inputs.model }}
 
       - name: Download video
         env:
           VIDEO_URL: ${{ inputs.video_url }}
         run: |
           mkdir -p input
-          yt-dlp -o "input/video.%(ext)s" "$VIDEO_URL" || curl -L -o input/video.mp4 "$VIDEO_URL"
+          if [[ "$VIDEO_URL" == *".blob.vercel-storage.com/"* ]]; then
+            curl -L -f -o input/video.mp4 "$VIDEO_URL"
+          else
+            yt-dlp -o "input/video.%(ext)s" "$VIDEO_URL" || curl -L -f -o input/video.mp4 "$VIDEO_URL"
+          fi
           ls -lh input
 
       - name: Generate captions
@@ -66,30 +91,37 @@ jobs:
             python engine/caption.py "$VIDEO" --model "$MODEL"
           fi
 
-      - name: Upload captions (artifact)
-        uses: actions/upload-artifact@v4
-        with:
-          name: captions
-          path: captions/
+      - name: Burn captions into the video
+        run: |
+          VIDEO=$(ls input/* | head -n 1)
+          python engine/burn.py "$VIDEO" captions/video.srt out/captioned.mp4
 
-      - name: Publish captions for the web page
+      - name: Send results back to the website
         if: ${{ inputs.job_id != '' }}
         env:
           JOB_ID: ${{ inputs.job_id }}
+          RESULT_KEY: ${{ inputs.result_key }}
+          SITE_URL: ${{ inputs.site_url }}
         run: |
-          [[ "$JOB_ID" =~ ^[a-z0-9]{8,32}$ ]] || { echo "Bad job id"; exit 1; }
-          cp -r captions /tmp/captions
-          git config user.name "caption-bot"
-          git config user.email "caption-bot@users.noreply.github.com"
-          git fetch origin results || true
-          if git show-ref --verify --quiet refs/remotes/origin/results; then
-            git checkout -B results origin/results
-          else
-            git checkout --orphan results
-            git rm -rf . > /dev/null 2>&1 || true
-          fi
-          mkdir -p "jobs/$JOB_ID"
-          cp /tmp/captions/* "jobs/$JOB_ID/"
-          git add jobs
-          git commit -m "Captions for $JOB_ID"
-          git push origin results || (git pull --rebase origin results && git push origin results)
+          node engine/upload_result.mjs captions/video.srt:captions.srt captions/video.vtt:captions.vtt out/captioned.mp4:captioned.mp4
+
+      - name: Report failure to the website
+        if: ${{ failure() && inputs.job_id != '' }}
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          RESULT_KEY: ${{ inputs.result_key }}
+          SITE_URL: ${{ inputs.site_url }}
+        run: |
+          mkdir -p out
+          echo "Something went wrong while processing this video. Make sure it has clear speech, or try the Small model." > out/error.txt
+          npm install --prefix engine --silent || true
+          node engine/upload_result.mjs out/error.txt:error.txt || true
+
+      - name: Save files (manual runs only)
+        if: ${{ inputs.job_id == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: captions
+          path: |
+            captions/
+            out/
