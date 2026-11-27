@@ -8,6 +8,8 @@ Paste a video link, get captions (.srt and .vtt). Speech-to-text runs on GitHub 
 3. The workflow downloads the video, runs Whisper, and saves captions to the `results` branch.
 4. The web page picks up the captions and shows them.
 
+The Python captioning code lives in `engine/`. The repo root only holds the website (index.html and api/) so Vercel treats it as a plain site.
+
 ## Run without the web page
 Actions tab > Jatin Caption Machine > Run workflow. Download the `captions` artifact when done.
 

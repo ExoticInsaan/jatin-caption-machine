@@ -38,12 +38,13 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
+          cache-dependency-path: engine/requirements.txt
 
       - name: Install ffmpeg and Python deps
         run: |
           sudo apt-get update -y
           sudo apt-get install -y ffmpeg
-          pip install -r requirements.txt yt-dlp
+          pip install -r engine/requirements.txt yt-dlp
 
       - name: Download video
         env:
@@ -60,9 +61,9 @@ jobs:
         run: |
           VIDEO=$(ls input/* | head -n 1)
           if [ -n "$LANGUAGE" ]; then
-            python caption.py "$VIDEO" --model "$MODEL" --language "$LANGUAGE"
+            python engine/caption.py "$VIDEO" --model "$MODEL" --language "$LANGUAGE"
           else
-            python caption.py "$VIDEO" --model "$MODEL"
+            python engine/caption.py "$VIDEO" --model "$MODEL"
           fi
 
       - name: Upload captions (artifact)
