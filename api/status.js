@@ -22,6 +22,11 @@ module.exports = async (req, res) => {
         vtt: names.has("captions.vtt") ? url("captions.vtt") : null,
       });
     }
+    if (names.has("captions.json")) {
+      // Captions are ready but not burned in yet: hand them to the editor.
+      const data = await (await fetch(url("captions.json") + `?t=${Date.now()}`)).json();
+      return res.status(200).json({ state: "transcribed", cues: data.cues || [], language: data.language || "" });
+    }
     res.status(200).json({ state: "working" });
   } catch (e) {
     console.error("status failed:", e.message);

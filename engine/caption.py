@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Jatin Caption Machine - generate captions (.srt / .vtt) from any video."""
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
@@ -82,6 +83,12 @@ def write_vtt(cues, path: Path) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def write_json(cues, language, path: Path) -> None:
+    data = {"language": language,
+            "cues": [{"start": round(a, 2), "end": round(b, 2), "text": t} for a, b, t in cues]}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Jatin Caption Machine")
     p.add_argument("video", type=Path, help="Path to the video file")
@@ -115,6 +122,7 @@ def main() -> None:
     stem = args.video.stem
     write_srt(cues, args.out / f"{stem}.srt")
     write_vtt(cues, args.out / f"{stem}.vtt")
+    write_json(cues, info.language, args.out / f"{stem}.json")
     print(f"Done! {len(cues)} caption lines saved to {args.out}/{stem}.srt and .vtt")
 
 

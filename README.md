@@ -27,3 +27,9 @@ Actions tab > Jatin Caption Machine > Run workflow. Download the `captions` arti
 ## Notes
 - Keep this repo PRIVATE: workflow inputs and logs contain links to uploaded videos.
 - Direct video links (.mp4) work best. YouTube links are often blocked on GitHub servers.
+
+## Editing flow (v4)
+1. Gallery video uploads, the workflow runs in `transcribe` mode and returns `captions.json` (no burning yet).
+2. The page opens an editor: live caption preview on the video, editable lines, add or delete lines.
+3. Export uploads `edits.json` (lines + style) and runs the workflow in `export` mode, where `engine/render.py` burns them in with ffmpeg/libass.
+Links (not gallery uploads) still use `auto` mode: transcribe and burn in one go.

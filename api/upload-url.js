@@ -27,10 +27,15 @@ module.exports = async (req, res) => {
       return res.status(200).json(await signedUpload(`inputs/${jobId}/${name}`));
     }
 
+    if (b.kind === "edits") {
+      if (process.env.ACCESS_CODE && b.code !== process.env.ACCESS_CODE) return res.status(401).json({ error: "Wrong access code" });
+      return res.status(200).json(await signedUpload(`inputs/${jobId}/edits.json`));
+    }
+
     if (b.kind === "result") {
       if (!process.env.RESULT_SECRET) return res.status(500).json({ error: "Server not configured" });
       if (!safeEqual(b.key || "", resultKey(jobId))) return res.status(401).json({ error: "Not authorized" });
-      if (!/^(captioned\.mp4|captions\.srt|captions\.vtt|error\.txt)$/.test(String(b.name || ""))) return res.status(400).json({ error: "Bad result name" });
+      if (!/^(captioned\.mp4|captions\.srt|captions\.vtt|captions\.json|error\.txt)$/.test(String(b.name || ""))) return res.status(400).json({ error: "Bad result name" });
       return res.status(200).json(await signedUpload(`results/${jobId}/${b.name}`));
     }
 

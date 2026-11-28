@@ -33,6 +33,16 @@ on:
         required: false
         default: ""
         type: string
+      mode:
+        description: "auto = transcribe and burn, transcribe = captions only, export = burn edited captions"
+        required: false
+        default: "auto"
+        type: string
+      edits_url:
+        description: "Set automatically by the web page (export mode)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -62,6 +72,7 @@ jobs:
           npm install --prefix engine --silent
 
       - name: Cache Whisper model
+        if: ${{ inputs.mode != 'export' }}
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
@@ -79,7 +90,16 @@ jobs:
           fi
           ls -lh input
 
+      - name: Download edited captions
+        if: ${{ inputs.mode == 'export' }}
+        env:
+          EDITS_URL: ${{ inputs.edits_url }}
+        run: |
+          mkdir -p edits
+          curl -L -f -o edits/edits.json "$EDITS_URL"
+
       - name: Generate captions
+        if: ${{ inputs.mode != 'export' }}
         env:
           MODEL: ${{ inputs.model }}
           LANGUAGE: ${{ inputs.language }}
@@ -92,9 +112,16 @@ jobs:
           fi
 
       - name: Burn captions into the video
+        if: ${{ inputs.mode != 'transcribe' && inputs.mode != 'export' }}
         run: |
           VIDEO=$(ls input/* | head -n 1)
           python engine/burn.py "$VIDEO" captions/video.srt out/captioned.mp4
+
+      - name: Burn edited captions into the video
+        if: ${{ inputs.mode == 'export' }}
+        run: |
+          VIDEO=$(ls input/* | head -n 1)
+          python engine/render.py "$VIDEO" edits/edits.json out/captioned.mp4 --srt out/captions.srt --vtt out/captions.vtt
 
       - name: Send results back to the website
         if: ${{ inputs.job_id != '' }}
@@ -103,7 +130,12 @@ jobs:
           RESULT_KEY: ${{ inputs.result_key }}
           SITE_URL: ${{ inputs.site_url }}
         run: |
-          node engine/upload_result.mjs captions/video.srt:captions.srt captions/video.vtt:captions.vtt out/captioned.mp4:captioned.mp4
+          # The last file listed is the "finished" signal the website waits for.
+          case "${{ inputs.mode }}" in
+            transcribe) node engine/upload_result.mjs captions/video.srt:captions.srt captions/video.vtt:captions.vtt captions/video.json:captions.json ;;
+            export)     node engine/upload_result.mjs out/captions.srt:captions.srt out/captions.vtt:captions.vtt out/captioned.mp4:captioned.mp4 ;;
+            *)          node engine/upload_result.mjs captions/video.srt:captions.srt captions/video.vtt:captions.vtt out/captioned.mp4:captioned.mp4 ;;
+          esac
 
       - name: Report failure to the website
         if: ${{ failure() && inputs.job_id != '' }}

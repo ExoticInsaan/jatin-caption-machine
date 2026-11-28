@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Burn edited captions (text + style from edits.json) into a video.
+
+usage: render.py input_video edits.json output.mp4 [--srt out.srt] [--vtt out.vtt]
+
+edits.json:
+  {"cues":[{"start":1.2,"end":3.4,"text":"Hello"}],
+   "style":{"font":"Noto Sans","size":6.8,"bold":true,"italic":false,
+            "color":"#FFFFFF","outlineColor":"#000000","outline":9,
+            "box":false,"boxColor":"#000000","boxOpacity":60,
+            "x":50,"y":80}}
+Sizes are percentages: size = % of the shorter video side, outline = % of the font size,
+x / y = where the bottom-centre of the caption sits, as % of the video width / height.
+"""
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from burn import display_size
+
+DEFAULTS = {
+    "font": "Noto Sans", "size": 6.8, "bold": True, "italic": False,
+    "color": "#FFFFFF", "outlineColor": "#000000", "outline": 9,
+    "box": False, "boxColor": "#000000", "boxOpacity": 60,
+    "x": 50, "y": None,
+}
+MAX_CUES = 3000
+
+
+def num(v, lo, hi, default):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v))
+
+
+def colour(v, default):
+    return v if isinstance(v, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", v) else default
+
+
+def ass_colour(hex_rgb: str, alpha: int = 0) -> str:
+    r, g, b = hex_rgb[1:3], hex_rgb[3:5], hex_rgb[5:7]
+    return f"&H{alpha:02X}{b}{g}{r}".upper()
+
+
+def clean_style(raw, w, h):
+    raw = raw if isinstance(raw, dict) else {}
+    st = dict(DEFAULTS)
+    font = str(raw.get("font", st["font"]))
+    st["font"] = font if re.fullmatch(r"[A-Za-z0-9 ._-]{1,40}", font) else DEFAULTS["font"]
+    st["size"] = num(raw.get("size"), 2, 20, DEFAULTS["size"])
+    st["bold"] = bool(raw.get("bold", DEFAULTS["bold"]))
+    st["italic"] = bool(raw.get("italic", DEFAULTS["italic"]))
+    st["color"] = colour(raw.get("color"), DEFAULTS["color"])
+    st["outlineColor"] = colour(raw.get("outlineColor"), DEFAULTS["outlineColor"])
+    st["outline"] = num(raw.get("outline"), 0, 30, DEFAULTS["outline"])
+    st["box"] = bool(raw.get("box", False))
+    st["boxColor"] = colour(raw.get("boxColor"), DEFAULTS["boxColor"])
+    st["boxOpacity"] = num(raw.get("boxOpacity"), 0, 100, DEFAULTS["boxOpacity"])
+    st["x"] = num(raw.get("x"), 0, 100, 50)
+    default_y = 80 if h > w else 90  # portrait sits higher so app buttons don't cover it
+    st["y"] = num(raw.get("y"), 0, 100, default_y)
+    return st
+
+
+def clean_cues(raw):
+    cues = []
+    for c in (raw if isinstance(raw, list) else [])[:MAX_CUES]:
+        if not isinstance(c, dict):
+            continue
+        text = str(c.get("text", "")).replace("\r", "").strip()[:300]
+        start = num(c.get("start"), 0, 86400, None)
+        end = num(c.get("end"), 0, 86400, None)
+        if not text or start is None or end is None:
+            continue
+        if end <= start:
+            end = start + 0.5
+        cues.append((start, end, text))
+    cues.sort(key=lambda c: c[0])
+    return cues
+
+
+def ass_time(t: float) -> str:
+    cs = int(round(t * 100))
+    h, cs = divmod(cs, 360000)
+    m, cs = divmod(cs, 6000)
+    s, cs = divmod(cs, 100)
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def ass_text(text: str) -> str:
+    text = text.replace("\\", "").replace("{", "(").replace("}", ")")
+    return "\\N".join(line.strip() for line in text.split("\n"))
+
+
+def build_ass(cues, st, w, h) -> str:
+    font_px = st["size"] / 100 * min(w, h)
+    outline_px = font_px * st["outline"] / 100
+    if st["box"]:
+        border_style = 3
+        outline_col = ass_colour(st["boxColor"], round((100 - st["boxOpacity"]) / 100 * 255))
+        outline_px = font_px * 0.22  # padding around the text
+    else:
+        border_style = 1
+        outline_col = ass_colour(st["outlineColor"])
+    x, y = round(st["x"] / 100 * w), round(st["y"] / 100 * h)
+    margin = round(0.05 * w)
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {w}
+PlayResY: {h}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,{st['font']},{font_px:.2f},{ass_colour(st['color'])},&H000000FF,{outline_col},&H00000000,{-1 if st['bold'] else 0},{-1 if st['italic'] else 0},0,0,100,100,0,0,{border_style},{outline_px:.2f},0,2,{margin},{margin},0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = [f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Default,,0,0,0,,{{\\an2\\pos({x},{y})}}{ass_text(t)}"
+             for a, b, t in cues]
+    return head + "\n".join(lines) + "\n"
+
+
+def srt_time(t: float, vtt=False) -> str:
+    ms = int(round(t * 1000))
+    h, ms = divmod(ms, 3_600_000)
+    m, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d}{'.' if vtt else ','}{ms:03d}"
+
+
+def write_srt_vtt(cues, srt_path, vtt_path):
+    if srt_path:
+        out = []
+        for i, (a, b, t) in enumerate(cues, 1):
+            out += [str(i), f"{srt_time(a)} --> {srt_time(b)}", t, ""]
+        Path(srt_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(srt_path).write_text("\n".join(out), encoding="utf-8")
+    if vtt_path:
+        out = ["WEBVTT", ""]
+        for a, b, t in cues:
+            out += [f"{srt_time(a, True)} --> {srt_time(b, True)}", t, ""]
+        Path(vtt_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(vtt_path).write_text("\n".join(out), encoding="utf-8")
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    srt = vtt = None
+    for flag in ("--srt", "--vtt"):
+        if flag in args:
+            i = args.index(flag)
+            val = args[i + 1]
+            del args[i:i + 2]
+            if flag == "--srt":
+                srt = val
+            else:
+                vtt = val
+    if len(args) != 3:
+        sys.exit("usage: render.py input_video edits.json output.mp4 [--srt f] [--vtt f]")
+    video, edits_path, out = args
+
+    edits = json.loads(Path(edits_path).read_text(encoding="utf-8"))
+    w, h = display_size(video)
+    cues = clean_cues(edits.get("cues"))
+    if not cues:
+        sys.exit("There are no caption lines to add.")
+    st = clean_style(edits.get("style"), w, h)
+    write_srt_vtt(cues, srt, vtt)
+
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    out_abs, video_abs = str(Path(out).resolve()), str(Path(video).resolve())
+    with tempfile.TemporaryDirectory() as tmp:
+        Path(tmp, "subs.ass").write_text(build_ass(cues, st, w, h), encoding="utf-8")
+        cmd = ["ffmpeg", "-y", "-i", video_abs, "-vf", "ass=subs.ass",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_abs]
+        r = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"ffmpeg render failed:\n{r.stderr[-1200:]}")
+    print(f"Captioned video saved: {out} ({w}x{h}, {len(cues)} lines, font {st['font']})")
+
+
+if __name__ == "__main__":
+    main()
