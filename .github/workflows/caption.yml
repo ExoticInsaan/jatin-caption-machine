@@ -72,7 +72,7 @@ jobs:
           VIDEO_URL: ${{ inputs.video_url }}
         run: |
           mkdir -p input
-          if [[ "$VIDEO_URL" == *".blob.vercel-storage.com/"* ]]; then
+          if [[ "$VIDEO_URL" == *".supabase.co/storage/"* || "$VIDEO_URL" == *".blob.vercel-storage.com/"* ]]; then
             curl -L -f -o input/video.mp4 "$VIDEO_URL"
           else
             yt-dlp -o "input/video.%(ext)s" "$VIDEO_URL" || curl -L -f -o input/video.mp4 "$VIDEO_URL"

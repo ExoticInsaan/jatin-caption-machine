@@ -3,9 +3,9 @@
 Paste a video link, get captions (.srt and .vtt). Speech-to-text runs on GitHub Actions using Whisper.
 
 ## How it works
-1. You pick a video on the web page. It uploads straight to Vercel Blob storage.
+1. You pick a video on the web page. It uploads straight to Supabase Storage (bucket `caption-videos`).
 2. The page asks `/api/start` to run the GitHub Actions workflow `caption.yml`.
-3. The workflow downloads the video, runs Whisper (`engine/caption.py`), burns the captions in with ffmpeg (`engine/burn.py`), and sends the result back to Blob (`engine/upload_result.mjs`).
+3. The workflow downloads the video, runs Whisper (`engine/caption.py`), burns the captions in with ffmpeg (`engine/burn.py`), and sends the result back to Supabase Storage (`engine/upload_result.mjs`).
 4. The page polls `/api/status` and shows the captioned video with a download button.
 5. A daily cron (`/api/cleanup`) deletes files older than 3 days.
 
@@ -20,7 +20,8 @@ Actions tab > Jatin Caption Machine > Run workflow. Download the `captions` arti
    - `GH_DISPATCH_TOKEN`: a fine-grained GitHub token for THIS repo only, with **Actions: Read and write**
    - `ACCESS_CODE`: a password so strangers cannot use your Actions minutes
    - `RESULT_SECRET`: a long random string (lets the workflow send results back)
-   - `BLOB_READ_WRITE_TOKEN`: added automatically when you connect a Blob store
+   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase dashboard > Project Settings > API Keys (keep it secret, server only)
+   - `SUPABASE_URL` (optional): defaults to this project's Supabase URL
 3. Deploy.
 
 ## Notes

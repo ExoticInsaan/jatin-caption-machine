@@ -94,15 +94,30 @@
 </main>
 
 <script type="module">
-import { upload } from "https://esm.sh/@vercel/blob@1/client";
-
 const $ = id => document.getElementById(id);
 const MAX = 500 * 1024 * 1024;
 let timer = null;
 
 function setStatus(msg, isErr = false) { $("status").textContent = msg; $("status").className = isErr ? "err" : ""; }
 function newJobId() { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, "0")).join(""); }
-function dlLink(url) { return url + (url.includes("?") ? "&" : "?") + "download=1"; }
+function dlLink(url) { return url + (url.includes("?") ? "&" : "?") + "download="; }
+
+// Sends the file straight to Supabase Storage with a progress bar.
+function putFile(url, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("cacheControl", "3600");
+    fd.append("", blob);
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("x-upsert", "true");
+    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total * 100); };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? resolve()
+      : reject(new Error(`Upload failed (${xhr.status}): ${xhr.responseText.slice(0, 200)}`));
+    xhr.onerror = () => reject(new Error("Network problem while uploading. Please try again."));
+    xhr.send(fd);
+  });
+}
 
 $("file").addEventListener("change", () => {
   const f = $("file").files[0];
@@ -133,15 +148,19 @@ $("go").addEventListener("click", async () => {
       $("bar").style.display = "block"; $("fill").style.width = "0%";
       setStatus("Uploading your video...");
       const safe = (file.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(-90)) || "video.mp4";
-      const blob = await upload(`inputs/${jobId}/${safe}`, file, {
-        access: "public",
-        contentType: file.type || "video/mp4",
-        handleUploadUrl: "/api/blob-upload",
-        clientPayload: JSON.stringify({ kind: "input", code }),
-        multipart: file.size > 20 * 1048576,
-        onUploadProgress: p => { $("fill").style.width = p.percentage + "%"; setStatus(`Uploading your video... ${Math.round(p.percentage)}%`); },
+      const mime = (file.type && file.type.startsWith("video/")) ? file.type : "video/mp4";
+      const pre = await fetch("/api/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "input", code, jobId, filename: safe, contentType: mime }),
       });
-      videoUrl = blob.url;
+      const link2 = await pre.json().catch(() => ({}));
+      if (!pre.ok || !link2.uploadUrl) throw new Error(link2.error || "Could not prepare the upload");
+      await putFile(link2.uploadUrl, file.slice(0, file.size, mime), pct => {
+        $("fill").style.width = pct + "%";
+        setStatus(`Uploading your video... ${Math.round(pct)}%`);
+      });
+      videoUrl = link2.publicUrl;
     }
 
     setStatus("Starting...");
