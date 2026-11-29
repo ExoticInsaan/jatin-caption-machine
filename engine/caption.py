@@ -2,6 +2,7 @@
 """Jatin Caption Machine - generate captions (.srt / .vtt) from any video."""
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,25 @@ def extract_audio(video: Path, wav: Path) -> None:
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         sys.exit(f"ffmpeg failed:\n{result.stderr[-800:]}")
+
+
+HINGLISH_PROMPT = ("Aaj hum baat karenge ek important cheez ke baare mein. "
+                   "Yeh bahut kaam ki hai, toh video ko end tak zaroor dekhna.")
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+
+def to_hinglish(text: str) -> str:
+    """Safety net: turn any leftover Devanagari into Roman letters (Hinglish)."""
+    if not DEVANAGARI.search(text):
+        return text
+    from indic_transliteration import sanscript
+    out = sanscript.transliterate(text, sanscript.DEVANAGARI, sanscript.ITRANS)
+    # drop the silent trailing 'a' (hama -> hum style), keep long vowels (A -> a)
+    out = re.sub(r"(?<=[b-df-hj-np-tv-zBCDFGHJKLMNPQRSTVWXYZ])a\b", "", out)
+    out = (out.replace("A", "a").replace("I", "i").replace("U", "u")
+              .replace("~N", "n").replace("M", "n").replace("N", "n")
+              .replace(".h", "").replace("aa", "a"))
+    return out.lower()
 
 
 def fmt_time(seconds: float, vtt: bool = False) -> str:
@@ -109,14 +129,24 @@ def main() -> None:
 
         print(f"2/3 Transcribing with Whisper ({args.model})...")
         model = WhisperModel(args.model, device="cpu", compute_type="int8")
+        # Hindi: a Roman-script prompt makes Whisper write Hinglish instead of Devanagari.
+        lang = args.language
+        prompt = HINGLISH_PROMPT if lang == "hi" else None
         segments, info = model.transcribe(
-            str(wav), language=args.language, vad_filter=True, word_timestamps=args.max_words > 0
+            str(wav), language=lang, vad_filter=True, word_timestamps=args.max_words > 0,
+            initial_prompt=prompt,
         )
+        if lang is None and info.language == "hi":  # auto-detected Hindi: redo with the Hinglish prompt
+            segments, info = model.transcribe(
+                str(wav), language="hi", vad_filter=True, word_timestamps=args.max_words > 0,
+                initial_prompt=HINGLISH_PROMPT,
+            )
         segments = list(segments)
         print(f"    Detected language: {info.language} ({info.language_probability:.0%})")
 
     print("3/3 Writing caption files...")
     cues = build_cues(segments, args.max_words)
+    cues = [(a, b, to_hinglish(t)) for a, b, t in cues]
     if not cues:
         sys.exit("No speech was found in this video.")
     stem = args.video.stem
