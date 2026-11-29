@@ -4,7 +4,9 @@ import fs from "node:fs";
 const { JOB_ID, RESULT_KEY, SITE_URL } = process.env;
 if (!JOB_ID || !RESULT_KEY || !SITE_URL) throw new Error("JOB_ID, RESULT_KEY and SITE_URL are required");
 
-const TYPES = { mp4: "video/mp4", srt: "text/plain", vtt: "text/vtt", txt: "text/plain" };
+// json goes up as text/plain: the bucket only accepts the types it already allowed (mp4, plain text, vtt),
+// and /api/status parses it with .json() regardless of the content type.
+const TYPES = { mp4: "video/mp4", srt: "text/plain", vtt: "text/vtt", txt: "text/plain", json: "text/plain" };
 const ATTEMPTS = 3;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const describe = (e) => [e?.name, e?.message, e?.cause && (e.cause.message || e.cause)].filter(Boolean).join(" | ");
