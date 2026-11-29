@@ -19,8 +19,12 @@ def extract_audio(video: Path, wav: Path) -> None:
         sys.exit(f"ffmpeg failed:\n{result.stderr[-800:]}")
 
 
-HINGLISH_PROMPT = ("Aaj hum baat karenge ek important cheez ke baare mein. "
-                   "Yeh bahut kaam ki hai, toh video ko end tak zaroor dekhna.")
+# Written the way people text on WhatsApp: Hindi in Roman letters, English words as normal English.
+HINGLISH_PROMPT = ("Me chahta hun ki aap log is video ko end tak dekho, kyunki yeh career ke liye bahut "
+                   "important hai. Great profession hai yaar, bas thoda patience rakhna padta hai. "
+                   "Mujhe lagta hai ki hum sab ko isse kuch seekhna chahiye, okay?")
+# Languages Whisper often mixes up with Hindi (or writes in a non-Roman script). We treat them all as Hinglish.
+HINDI_LIKE = {"hi", "ur", "mr", "ne", "sa", "pa", "gu", "bn"}
 DEVANAGARI = re.compile(r"[\u0900-\u097F]")
 
 
@@ -151,18 +155,21 @@ def main() -> None:
 
         print(f"2/3 Transcribing with Whisper ({args.model})...")
         model = WhisperModel(args.model, device="cpu", compute_type="int8")
-        # Hindi: a Roman-script prompt makes Whisper write Hinglish instead of Devanagari.
+        # Hindi / Hinglish: a Roman-script prompt makes Whisper write like WhatsApp ("me chahta hun ki")
+        # instead of Devanagari. Auto-detect often calls Hinglish Marathi / Urdu / Nepali, which gives garbage
+        # words, so anything Hindi-like (or clearly mixed) is redone as Hindi with the Hinglish prompt.
+        opts = dict(vad_filter=True, word_timestamps=args.max_words > 0, condition_on_previous_text=False)
         lang = args.language
-        prompt = HINGLISH_PROMPT if lang == "hi" else None
-        segments, info = model.transcribe(
-            str(wav), language=lang, vad_filter=True, word_timestamps=args.max_words > 0,
-            initial_prompt=prompt,
-        )
-        if lang is None and info.language == "hi":  # auto-detected Hindi: redo with the Hinglish prompt
-            segments, info = model.transcribe(
-                str(wav), language="hi", vad_filter=True, word_timestamps=args.max_words > 0,
-                initial_prompt=HINGLISH_PROMPT,
-            )
+        if lang == "hi":
+            segments, info = model.transcribe(str(wav), language="hi", initial_prompt=HINGLISH_PROMPT, **opts)
+        else:
+            segments, info = model.transcribe(str(wav), language=lang, **opts)
+            if lang is None:
+                probs = dict(getattr(info, "all_language_probs", None) or [])
+                mixed = sum(probs.get(c, 0.0) for c in HINDI_LIKE) >= 0.25
+                if info.language in HINDI_LIKE or mixed:
+                    print(f"    Detected {info.language} ({info.language_probability:.0%}): using Hindi + Hinglish spelling")
+                    segments, info = model.transcribe(str(wav), language="hi", initial_prompt=HINGLISH_PROMPT, **opts)
         segments = list(segments)
         print(f"    Detected language: {info.language} ({info.language_probability:.0%})")
 
