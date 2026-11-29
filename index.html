@@ -35,7 +35,7 @@
   .stage { position:relative; width:100%; margin:14px auto 0; border-radius:10px; overflow:hidden; background:#000; }
   .stage video { position:absolute; inset:0; width:100%; height:100%; max-height:none; margin:0; border-radius:0; display:block; }
   #cap { position:absolute; transform:translate(-50%,-100%); width:max-content; max-width:90%; text-align:center;
-         white-space:pre-wrap; word-break:break-word; line-height:1.15; pointer-events:none; display:none; }
+         white-space:pre-wrap; word-break:break-word; line-height:normal; pointer-events:none; display:none; }
   #cueList { margin-top:14px; display:flex; flex-direction:column; gap:8px; max-height:50vh; overflow:auto; }
   .cue { display:flex; gap:8px; align-items:flex-start; padding:6px; border:1px solid transparent; border-radius:10px; }
   .cue.active { border-color:var(--accent); }
@@ -47,6 +47,38 @@
   #result { display:none; }
   .links { display:flex; gap:10px; } .links a { flex:1; }
   details { margin-top:14px; color:var(--muted); } summary { cursor:pointer; }
+
+  /* fonts shipped with the app: the exported video uses these exact files */
+  @font-face { font-family:"Poppins"; src:url(/engine/fonts/Poppins-Regular.ttf); font-weight:400; font-style:normal; font-display:swap; ascent-override:113.5%; descent-override:62.7%; line-gap-override:0%; }
+  @font-face { font-family:"Poppins"; src:url(/engine/fonts/Poppins-Bold.ttf); font-weight:700; font-style:normal; font-display:swap; ascent-override:113.5%; descent-override:62.7%; line-gap-override:0%; }
+  @font-face { font-family:"Poppins"; src:url(/engine/fonts/Poppins-Italic.ttf); font-weight:400; font-style:italic; font-display:swap; ascent-override:113.5%; descent-override:62.7%; line-gap-override:0%; }
+  @font-face { font-family:"Poppins"; src:url(/engine/fonts/Poppins-BoldItalic.ttf); font-weight:700; font-style:italic; font-display:swap; ascent-override:113.5%; descent-override:62.7%; line-gap-override:0%; }
+  @font-face { font-family:"Anton"; src:url(/engine/fonts/Anton-Regular.ttf); font-display:swap; ascent-override:140.4%; descent-override:32.9%; line-gap-override:0%; }
+  @font-face { font-family:"Bebas Neue"; src:url(/engine/fonts/BebasNeue-Regular.ttf); font-display:swap; ascent-override:95.0%; descent-override:35.0%; line-gap-override:0%; }
+  @font-face { font-family:"Bangers"; src:url(/engine/fonts/Bangers-Regular.ttf); font-display:swap; ascent-override:140.1%; descent-override:35.6%; line-gap-override:0%; }
+  @font-face { font-family:"Pacifico"; src:url(/engine/fonts/Pacifico-Regular.ttf); font-display:swap; ascent-override:147.8%; descent-override:45.7%; line-gap-override:0%; }
+
+  .stage { position:sticky; top:8px; z-index:6; }
+  .styler { margin-top:16px; border-top:1px solid var(--line); padding-top:6px; }
+  .styler button { margin:0; width:auto; }
+  .styler .ctl { margin-top:14px; }
+  .styler .lbl { display:flex; justify-content:space-between; font-size:.85rem; color:var(--muted); margin-bottom:7px; }
+  .styler .lbl b { color:var(--text); font-weight:600; }
+  .scroll { display:flex; gap:8px; overflow-x:auto; padding-bottom:6px; -webkit-overflow-scrolling:touch; }
+  .scroll > button { flex:0 0 auto; }
+  .preset { width:78px !important; padding:8px 4px !important; background:#20242d; color:#fff; border:2px solid transparent; border-radius:10px; text-align:center; }
+  .preset .pv { display:block; font-size:1.5rem; line-height:1.3; }
+  .preset small { display:block; font-size:.7rem; color:#b9c0cc; margin-top:2px; font-weight:600; }
+  .chip { padding:9px 14px !important; border:2px solid var(--line); background:transparent; color:var(--text); border-radius:999px; font-size:1.05rem; font-weight:400; }
+  .on { border-color:var(--accent) !important; box-shadow:0 0 0 1px var(--accent); }
+  .swatches { display:flex; gap:9px; flex-wrap:wrap; align-items:center; }
+  .sw { width:30px !important; height:30px; padding:0 !important; border-radius:50%; border:2px solid var(--line); }
+  .swc { width:34px; height:34px; padding:0; border:0; background:none; border-radius:50%; cursor:pointer; }
+  .tog { display:flex; gap:8px; }
+  .tg { min-width:46px; padding:9px 14px !important; border:2px solid var(--line); background:transparent; color:var(--text); border-radius:10px; font-size:1rem; }
+  .tg:disabled { opacity:.35; }
+  .styler input[type=range] { width:100%; accent-color:var(--accent); margin:2px 0; }
+  #boxCtl { display:none; margin-top:10px; }
 </style>
 </head>
 <body>
@@ -99,8 +131,20 @@
 
   <div id="editor" class="card">
     <strong>Edit your captions</strong>
-    <p class="hint">Play the video to see the captions on it. Tap a time to jump there, and change any words.</p>
+    <p class="hint">Play the video to see the captions on it. Tap a time to jump there and change any words. Press Enter inside a line to choose where it breaks.</p>
     <div class="stage" id="stage"><video id="edVideo" controls playsinline></video><div id="cap"></div></div>
+    <div class="styler" id="styler">
+      <strong>Style</strong>
+      <div class="ctl"><span class="lbl">Quick styles</span><div class="scroll" id="presets"></div></div>
+      <div class="ctl"><span class="lbl">Font <b id="fontNote"></b></span><div class="scroll" id="fontChips"></div></div>
+      <div class="ctl"><span class="lbl">Size <b id="sizeVal"></b></span><input type="range" id="size" min="2" max="12" step="0.1"></div>
+      <div class="ctl"><span class="lbl">Text colour</span><div class="swatches" id="colorSw"></div></div>
+      <div class="ctl"><span class="lbl">Emphasis</span><div class="tog"><button class="tg" id="bBold" style="font-weight:800">B</button><button class="tg" id="bItalic" style="font-style:italic">I</button></div></div>
+      <div class="ctl"><span class="lbl">Outline <b id="outVal"></b></span><input type="range" id="outline" min="0" max="20" step="0.5"><div class="swatches" id="outSw" style="margin-top:8px"></div></div>
+      <div class="ctl"><span class="lbl">Background box</span><div class="tog"><button class="tg" id="boxTog">Off</button></div>
+        <div id="boxCtl"><div class="swatches" id="boxSw"></div><span class="lbl" style="margin-top:10px">Box opacity <b id="boxOpVal"></b></span><input type="range" id="boxOp" min="10" max="100" step="5"></div></div>
+      <button class="ghost" id="resetStyle" style="margin-top:16px;width:100%">Reset style</button>
+    </div>
     <div id="cueList"></div>
     <button class="ghost" id="addCue">+ Add a line at the current time</button>
     <button id="exportBtn">Export video with captions</button>
@@ -126,8 +170,35 @@ let sourceUrl = "";   // public link of the uploaded video (used by the editor a
 let cues = [];        // [{start, end, text}]
 let activeIdx = -2;
 let raf = 0;
-const style = { font: "Noto Sans", size: 6.8, bold: true, italic: false, color: "#FFFFFF", outlineColor: "#000000",
-                outline: 9, box: false, boxColor: "#000000", boxOpacity: 60, x: 50, y: 80 };
+const FONTS = [{ name: "Poppins", weights: true }, { name: "Anton" }, { name: "Bebas Neue" }, { name: "Bangers" }, { name: "Pacifico" }];
+const COLORS = ["#FFFFFF", "#FFE600", "#FF9F1C", "#FF4D4D", "#FF6EC7", "#7CFC00", "#00E5FF", "#4D7CFF", "#000000"];
+const PRESETS = [
+  { name: "Classic",    s: { font: "Poppins",    size: 5.4, bold: true,  italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 9,  box: false } },
+  { name: "Yellow pop", s: { font: "Anton",      size: 6.5,   bold: false, italic: false, color: "#FFE600", outlineColor: "#000000", outline: 10, box: false } },
+  { name: "Black box",  s: { font: "Poppins",    size: 5, bold: true,  italic: false, color: "#FFFFFF", box: true, boxColor: "#000000", boxOpacity: 65 } },
+  { name: "Comic",      s: { font: "Bangers",    size: 7, bold: false, italic: false, color: "#FF9F1C", outlineColor: "#000000", outline: 12, box: false } },
+  { name: "Script",     s: { font: "Pacifico",   size: 5.8, bold: false, italic: false, color: "#FF6EC7", outlineColor: "#FFFFFF", outline: 7,  box: false } },
+  { name: "Tall",       s: { font: "Bebas Neue", size: 8, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 8,  box: false } },
+];
+const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, x: 50, y: 80 };
+const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity"];
+const fontInfo = n => FONTS.find(f => f.name === n) || FONTS[0];
+
+function loadStyle() {
+  const st = { ...DEFAULT_STYLE };
+  try {
+    const saved = JSON.parse(localStorage.getItem("jcm_style_v2") || "{}");
+    for (const k of LOOK_KEYS) if (k in saved && typeof saved[k] === typeof st[k]) st[k] = saved[k];
+  } catch (e) { /* storage unavailable: use defaults */ }
+  if (!FONTS.some(f => f.name === st.font)) st.font = DEFAULT_STYLE.font;
+  if (!fontInfo(st.font).weights) st.bold = false;
+  return st;
+}
+function saveStyle() {
+  try { localStorage.setItem("jcm_style_v2", JSON.stringify(Object.fromEntries(LOOK_KEYS.map(k => [k, style[k]])))); } catch (e) { /* ignore */ }
+}
+const style = loadStyle();   // x / y (position) are not saved: they depend on each video
+let boldPref = fontInfo(style.font).weights ? style.bold : true;
 
 function setStatus(msg, isErr = false, id = "status") { $(id).textContent = msg; $(id).className = isErr ? "err" : ""; }
 function newJobId() { const a = new Uint8Array(8); crypto.getRandomValues(a); return [...a].map(b => b.toString(16).padStart(2, "0")).join(""); }
@@ -248,15 +319,17 @@ function fitStage() {
   const v = $("edVideo");
   if (!v.videoWidth) return;
   $("stage").style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
-  $("stage").style.maxWidth = `calc(70vh * ${v.videoWidth / v.videoHeight})`;
+  $("stage").style.maxWidth = `calc(40vh * ${v.videoWidth / v.videoHeight})`;
 }
 
 // Draws the caption the same way the exported video will (size = % of the shorter side).
+const PREVIEW_SCALE = 1;   // tuned so the preview matches the exported video
 function layoutCaption() {
   const st = $("stage"), cap = $("cap");
-  const px = style.size / 100 * Math.min(st.clientWidth, st.clientHeight);
+  const px = style.size / 100 * Math.min(st.clientWidth, st.clientHeight) * PREVIEW_SCALE;
   cap.style.fontFamily = `"${style.font}", "Noto Sans", system-ui, sans-serif`;
   cap.style.fontSize = px + "px";
+  cap.style.lineHeight = "normal";
   cap.style.fontWeight = style.bold ? "700" : "400";
   cap.style.fontStyle = style.italic ? "italic" : "normal";
   cap.style.color = style.color;
@@ -273,6 +346,87 @@ function layoutCaption() {
   }
 }
 
+/* ---------- the style panel ---------- */
+function makeSwatches(box, get, set) {
+  COLORS.forEach(c => {
+    const b = document.createElement("button");
+    b.className = "sw"; b.dataset.c = c; b.style.background = c; b.setAttribute("aria-label", "Colour " + c);
+    b.onclick = () => set(c);
+    box.append(b);
+  });
+  const inp = document.createElement("input");
+  inp.type = "color"; inp.className = "swc"; inp.setAttribute("aria-label", "Pick any colour");
+  inp.oninput = () => set(inp.value.toUpperCase());
+  box.append(inp);
+  box._refresh = () => {
+    const v = get().toUpperCase();
+    box.querySelectorAll(".sw").forEach(b => b.classList.toggle("on", b.dataset.c === v));
+    inp.value = v.toLowerCase();
+  };
+}
+
+function styleChanged() { layoutCaption(); saveStyle(); syncPanel(); }
+
+function applyPreset(s) {
+  Object.assign(style, s);
+  if (!fontInfo(style.font).weights) style.bold = false; else boldPref = style.bold;
+  styleChanged();
+}
+
+function syncPanel() {
+  const weights = !!fontInfo(style.font).weights;
+  document.querySelectorAll("#fontChips .chip").forEach(c => c.classList.toggle("on", c.dataset.f === style.font));
+  $("fontNote").textContent = style.font === "Poppins" ? "best for Hindi" : "Hindi uses a matching fallback";
+  $("size").value = style.size;           $("sizeVal").textContent = style.size.toFixed(1);
+  $("outline").value = style.outline;     $("outVal").textContent = style.outline.toFixed(1);
+  $("boxOp").value = style.boxOpacity;    $("boxOpVal").textContent = Math.round(style.boxOpacity) + "%";
+  $("bBold").disabled = !weights;         $("bBold").classList.toggle("on", style.bold);
+  $("bItalic").classList.toggle("on", style.italic);
+  $("boxTog").textContent = style.box ? "On" : "Off";  $("boxTog").classList.toggle("on", style.box);
+  $("boxCtl").style.display = style.box ? "block" : "none";
+  for (const id of ["colorSw", "outSw", "boxSw"]) $(id)._refresh();
+}
+
+function buildStylePanel() {
+  PRESETS.forEach(p => {
+    const b = document.createElement("button");
+    b.className = "preset";
+    b.innerHTML = '<span class="pv">Aa</span><small></small>';
+    b.querySelector("small").textContent = p.name;
+    const pv = b.querySelector(".pv"), s = p.s;
+    pv.style.fontFamily = `"${s.font}", system-ui, sans-serif`;
+    pv.style.fontWeight = s.bold ? "700" : "400";
+    pv.style.color = s.color;
+    if (s.box) { pv.style.background = `rgba(0,0,0,${s.boxOpacity / 100})`; pv.style.borderRadius = "4px"; }
+    else pv.style.webkitTextStroke = `${Math.max(1, s.outline / 6)}px ${s.outlineColor}`;
+    pv.style.paintOrder = "stroke fill";
+    b.onclick = () => applyPreset(s);
+    $("presets").append(b);
+  });
+  FONTS.forEach(f => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.dataset.f = f.name; b.textContent = f.name;
+    b.style.fontFamily = `"${f.name}", system-ui, sans-serif`;
+    b.onclick = () => {
+      style.font = f.name;
+      style.bold = f.weights ? boldPref : false;
+      styleChanged();
+    };
+    $("fontChips").append(b);
+  });
+  makeSwatches($("colorSw"), () => style.color, c => { style.color = c; styleChanged(); });
+  makeSwatches($("outSw"), () => style.outlineColor, c => { style.outlineColor = c; styleChanged(); });
+  makeSwatches($("boxSw"), () => style.boxColor, c => { style.boxColor = c; styleChanged(); });
+  $("size").oninput = e => { style.size = +e.target.value; styleChanged(); };
+  $("outline").oninput = e => { style.outline = +e.target.value; styleChanged(); };
+  $("boxOp").oninput = e => { style.boxOpacity = +e.target.value; styleChanged(); };
+  $("bBold").onclick = () => { style.bold = !style.bold; boldPref = style.bold; styleChanged(); };
+  $("bItalic").onclick = () => { style.italic = !style.italic; styleChanged(); };
+  $("boxTog").onclick = () => { style.box = !style.box; styleChanged(); };
+  $("resetStyle").onclick = () => applyPreset(DEFAULT_STYLE);
+  syncPanel();
+}
+
 function openEditor(list) {
   cues = list.map(c => ({ start: +c.start, end: +c.end, text: String(c.text) }));
   const v = $("edVideo");
@@ -280,6 +434,7 @@ function openEditor(list) {
   v.onloadedmetadata = () => { fitStage(); style.y = v.videoHeight > v.videoWidth ? 80 : 90; layoutCaption(); };
   v.src = sourceUrl;
   layoutCaption();
+  syncPanel();
   renderCues();
   $("bar").style.display = "none";
   busy(false);
@@ -366,6 +521,8 @@ $("exportBtn").addEventListener("click", async () => {
 });
 
 window.addEventListener("resize", () => { if ($("editor").style.display === "block") layoutCaption(); });
+if (document.fonts) document.fonts.addEventListener("loadingdone", () => { if ($("editor").style.display === "block") layoutCaption(); });
+buildStylePanel();
 </script>
 </body>
 </html>

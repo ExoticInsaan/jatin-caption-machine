@@ -33,3 +33,6 @@ Actions tab > Jatin Caption Machine > Run workflow. Download the `captions` arti
 2. The page opens an editor: live caption preview on the video, editable lines, add or delete lines.
 3. Export uploads `edits.json` (lines + style) and runs the workflow in `export` mode, where `engine/render.py` burns them in with ffmpeg/libass.
 Links (not gallery uploads) still use `auto` mode: transcribe and burn in one go.
+
+## Style controls (v5)
+Fonts live in `engine/fonts` (Poppins, Anton, Bebas Neue, Bangers, Pacifico, all SIL OFL). The page loads the same files for its preview that `engine/render.py` gives ffmpeg, and sizes are defined as real text height (% of the shorter video side) so preview and export match. Look settings (font, size, colours, outline, box) are remembered in the browser.

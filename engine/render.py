@@ -5,11 +5,11 @@ usage: render.py input_video edits.json output.mp4 [--srt out.srt] [--vtt out.vt
 
 edits.json:
   {"cues":[{"start":1.2,"end":3.4,"text":"Hello"}],
-   "style":{"font":"Noto Sans","size":6.8,"bold":true,"italic":false,
+   "style":{"font":"Poppins","size":6.8,"bold":true,"italic":false,
             "color":"#FFFFFF","outlineColor":"#000000","outline":9,
             "box":false,"boxColor":"#000000","boxOpacity":60,
             "x":50,"y":80}}
-Sizes are percentages: size = % of the shorter video side, outline = % of the font size,
+Sizes are percentages: size = text height (em) as % of the shorter video side, outline = % of that size,
 x / y = where the bottom-centre of the caption sits, as % of the video width / height.
 """
 import json
@@ -22,8 +22,15 @@ from pathlib import Path
 
 from burn import display_size
 
+FONTS_DIR = Path(__file__).resolve().parent / "fonts"
+# Fonts shipped in engine/fonts (the web page loads the very same files for its preview).
+FONTS = ["Poppins", "Anton", "Bebas Neue", "Bangers", "Pacifico"]
+# libass sizes text by the font's full line height (OS/2 winAscent + winDescent), not by its em size.
+# These factors (measured from the bundled files) let "size" mean the same thing for every font.
+FONT_WIN = {"Poppins": 1.7620, "Anton": 1.7334, "Bebas Neue": 1.3000, "Bangers": 1.7570, "Pacifico": 1.9350}
+
 DEFAULTS = {
-    "font": "Noto Sans", "size": 6.8, "bold": True, "italic": False,
+    "font": "Poppins", "size": 5.4, "bold": True, "italic": False,
     "color": "#FFFFFF", "outlineColor": "#000000", "outline": 9,
     "box": False, "boxColor": "#000000", "boxOpacity": 60,
     "x": 50, "y": None,
@@ -52,8 +59,8 @@ def clean_style(raw, w, h):
     raw = raw if isinstance(raw, dict) else {}
     st = dict(DEFAULTS)
     font = str(raw.get("font", st["font"]))
-    st["font"] = font if re.fullmatch(r"[A-Za-z0-9 ._-]{1,40}", font) else DEFAULTS["font"]
-    st["size"] = num(raw.get("size"), 2, 20, DEFAULTS["size"])
+    st["font"] = font if font in FONTS else DEFAULTS["font"]
+    st["size"] = num(raw.get("size"), 2, 14, DEFAULTS["size"])
     st["bold"] = bool(raw.get("bold", DEFAULTS["bold"]))
     st["italic"] = bool(raw.get("italic", DEFAULTS["italic"]))
     st["color"] = colour(raw.get("color"), DEFAULTS["color"])
@@ -99,12 +106,13 @@ def ass_text(text: str) -> str:
 
 
 def build_ass(cues, st, w, h) -> str:
-    font_px = st["size"] / 100 * min(w, h)
-    outline_px = font_px * st["outline"] / 100
+    em_px = st["size"] / 100 * min(w, h)            # text size as the eye sees it
+    font_px = em_px * FONT_WIN[st["font"]]          # what libass expects for the same look
+    outline_px = em_px * st["outline"] / 100
     if st["box"]:
         border_style = 3
         outline_col = ass_colour(st["boxColor"], round((100 - st["boxOpacity"]) / 100 * 255))
-        outline_px = font_px * 0.22  # padding around the text
+        outline_px = em_px * 0.22  # padding around the text
     else:
         border_style = 1
         outline_col = ass_colour(st["outlineColor"])
@@ -114,7 +122,7 @@ def build_ass(cues, st, w, h) -> str:
 ScriptType: v4.00+
 PlayResX: {w}
 PlayResY: {h}
-WrapStyle: 0
+WrapStyle: 1
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
@@ -180,7 +188,8 @@ def main() -> None:
     out_abs, video_abs = str(Path(out).resolve()), str(Path(video).resolve())
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "subs.ass").write_text(build_ass(cues, st, w, h), encoding="utf-8")
-        cmd = ["ffmpeg", "-y", "-i", video_abs, "-vf", "ass=subs.ass",
+        shutil.copytree(FONTS_DIR, Path(tmp, "fonts"), ignore=shutil.ignore_patterns("licenses"))
+        cmd = ["ffmpeg", "-y", "-i", video_abs, "-vf", "ass=subs.ass:fontsdir=fonts",
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_abs]
         r = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True)
