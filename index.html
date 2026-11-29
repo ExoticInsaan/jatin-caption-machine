@@ -83,6 +83,10 @@
   .tg:disabled { opacity:.35; }
   .styler input[type=range] { width:100%; accent-color:var(--accent); margin:2px 0; }
   #boxCtl, #hlCtl { display:none; margin-top:10px; }
+  .kwbox { display:flex; flex-wrap:wrap; gap:6px; max-height:170px; overflow:auto; margin-top:10px; }
+  .kw { padding:6px 11px !important; font-size:.95rem !important; }
+  .kwadd { display:flex; gap:8px; margin-top:10px; align-items:center; }
+  .kwadd input { flex:1; padding:9px 11px; border-radius:9px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
 </style>
 </head>
 <body>
@@ -135,7 +139,7 @@
 
   <div id="editor" class="card">
     <strong>Edit your captions</strong>
-    <p class="hint">Play the video to see the captions on it. Tap a time to jump there and change any words. Drag the caption on the video to move it. Turn on Word highlight to colour each word as it is spoken. Press Enter inside a line to choose where it breaks.</p>
+    <p class="hint">Play the video to see the captions on it. Tap a time to jump there and change any words. Drag the caption on the video to move it. Turn on Word highlight to colour each word as it is spoken, and tap words under Emphasis words to make them stand out. Press Enter inside a line to choose where it breaks.</p>
     <div class="stage" id="stage"><video id="edVideo" controls playsinline></video><div id="guideV"></div><div id="cap"></div></div>
     <div id="cueList"></div>
     <button class="ghost" id="addCue">+ Add a line at the current time</button>
@@ -150,6 +154,12 @@
       <div class="ctl"><span class="lbl">Emphasis</span><div class="tog"><button class="tg" id="bBold" style="font-weight:800">B</button><button class="tg" id="bItalic" style="font-style:italic">I</button></div></div>
       <div class="ctl"><span class="lbl">Word highlight <b>colours the word being spoken</b></span><div class="tog"><button class="tg" id="hlTog">Off</button></div>
         <div id="hlCtl"><div class="swatches" id="hlSw"></div></div></div>
+      <div class="ctl"><span class="lbl">Emphasis words <b id="kwCount"></b></span>
+        <p class="hint" style="margin:0 0 6px">Tap a word to make it stand out everywhere it appears in the video.</p>
+        <div class="swatches" id="emSw"></div>
+        <span class="lbl" style="margin-top:12px">Size boost <b id="emScaleVal"></b></span><input type="range" id="emScale" min="100" max="170" step="5">
+        <div class="kwbox" id="kwChips"></div>
+        <div class="kwadd"><input id="kwAdd" type="text" placeholder="Type a word to add" autocomplete="off" autocapitalize="none"><button class="tg" id="kwAddBtn">Add</button><button class="tg" id="kwClear">Clear</button></div></div>
       <div class="ctl"><span class="lbl">Outline <b id="outVal"></b></span><input type="range" id="outline" min="0" max="20" step="0.5"><div class="swatches" id="outSw" style="margin-top:8px"></div></div>
       <div class="ctl"><span class="lbl">Background box</span><div class="tog"><button class="tg" id="boxTog">Off</button></div>
         <div id="boxCtl"><div class="swatches" id="boxSw"></div><span class="lbl" style="margin-top:10px">Box opacity <b id="boxOpVal"></b></span><input type="range" id="boxOp" min="10" max="100" step="5"></div></div>
@@ -189,8 +199,8 @@ const PRESETS = [
   { name: "Karaoke",    s: { font: "Anton",      size: 6.5, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 10, box: false, hl: true, hlColor: "#FFE600" } },
   { name: "Tall",       s: { font: "Bebas Neue", size: 8, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 8,  box: false } },
 ];
-const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, hl: false, hlColor: "#FFE600", x: 50, y: 80 };
-const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity", "hl", "hlColor"];
+const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, hl: false, hlColor: "#FFE600", emColor: "#FF4D4D", emScale: 125, x: 50, y: 80 };
+const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity", "hl", "hlColor", "emColor", "emScale"];
 const fontInfo = n => FONTS.find(f => f.name === n) || FONTS[0];
 
 function loadStyle() {
@@ -397,7 +407,8 @@ function syncPanel() {
   $("boxCtl").style.display = style.box ? "block" : "none";
   $("hlTog").textContent = style.hl ? "On" : "Off";  $("hlTog").classList.toggle("on", style.hl);
   $("hlCtl").style.display = style.hl ? "block" : "none";
-  for (const id of ["colorSw", "outSw", "boxSw", "hlSw"]) $(id)._refresh();
+  $("emScale").value = style.emScale;     $("emScaleVal").textContent = Math.round(style.emScale) + "%";
+  for (const id of ["colorSw", "outSw", "boxSw", "hlSw", "emSw"]) $(id)._refresh();
 }
 
 function buildStylePanel() {
@@ -432,6 +443,11 @@ function buildStylePanel() {
   makeSwatches($("boxSw"), () => style.boxColor, c => { style.boxColor = c; styleChanged(); });
   makeSwatches($("hlSw"), () => style.hlColor, c => { style.hlColor = c; styleChanged(); });
   $("hlTog").onclick = () => { style.hl = !style.hl; styleChanged(); };
+  makeSwatches($("emSw"), () => style.emColor, c => { style.emColor = c; styleChanged(); });
+  $("emScale").oninput = e => { style.emScale = +e.target.value; styleChanged(); };
+  $("kwAddBtn").onclick = () => { addKeywords($("kwAdd").value); $("kwAdd").value = ""; };
+  $("kwAdd").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); $("kwAddBtn").click(); } });
+  $("kwClear").onclick = () => { keywords.clear(); activeKey = "refresh"; refreshKwChips(); };
   $("size").oninput = e => { style.size = +e.target.value; styleChanged(); };
   $("outline").oninput = e => { style.outline = +e.target.value; styleChanged(); };
   $("boxOp").oninput = e => { style.boxOpacity = +e.target.value; styleChanged(); };
@@ -461,6 +477,36 @@ function openEditor(list) {
   $("editor").scrollIntoView({ behavior: "smooth" });
 }
 
+/* ---------- emphasis words ---------- */
+const keywords = new Set();   // normalised words the user wants to stand out (kept while the page is open)
+const normWord = w => w.toLowerCase().replace(/^[^\p{L}\p{N}\p{M}]+|[^\p{L}\p{N}\p{M}]+$/gu, "");
+let kwTimer = 0;
+function refreshKwChips() {
+  const seen = new Set();
+  for (const c of cues) for (const t of (c.text.match(/\S+/g) || [])) { const n = normWord(t); if (n) seen.add(n); }
+  for (const n of keywords) seen.add(n);
+  const box = $("kwChips");
+  box.textContent = "";
+  for (const n of seen) {
+    const b = document.createElement("button");
+    b.className = "chip kw" + (keywords.has(n) ? " on" : "");
+    b.textContent = n;
+    b.onclick = () => toggleKeyword(n);
+    box.append(b);
+  }
+  $("kwCount").textContent = keywords.size ? keywords.size + " chosen" : "";
+}
+function toggleKeyword(n) {
+  if (keywords.has(n)) keywords.delete(n); else keywords.add(n);
+  activeKey = "refresh";
+  refreshKwChips();
+}
+function addKeywords(text) {
+  for (const part of text.split(/[\s,]+/)) { const n = normWord(part); if (n) keywords.add(n); }
+  activeKey = "refresh";
+  refreshKwChips();
+}
+
 // Start / end time of every space-separated word of a line. Uses the timings Whisper gave when the number of
 // words is unchanged (so fixing a spelling keeps the timing); otherwise spreads the line's time by word length.
 function cueWordTimes(c) {
@@ -484,13 +530,15 @@ function activeWord(c, t) {
 }
 // Puts the caption text in the box; word number `wi` (if >= 0) gets the highlight colour.
 function renderCapText(cap, text, wi) {
-  if (wi < 0) { cap.textContent = text; return; }
+  const useKw = keywords.size > 0;
+  if (wi < 0 && !useKw) { cap.textContent = text; return; }
   cap.textContent = "";
   let pos = 0, k = 0;
   for (const m of text.matchAll(/\S+/g)) {
     if (m.index > pos) cap.append(text.slice(pos, m.index));
     const sp = document.createElement("span");
     sp.textContent = m[0];
+    if (useKw && keywords.has(normWord(m[0]))) { sp.style.color = style.emColor; sp.style.fontSize = style.emScale + "%"; }
     if (k === wi) sp.style.color = style.hlColor;
     cap.append(sp);
     pos = m.index + m[0].length; k++;
@@ -542,7 +590,7 @@ function renderCues(focusCue) {
     ta.value = c.text;
     ta.rows = 1;
     const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; };
-    ta.oninput = () => { c.text = ta.value; grow(); activeKey = "refresh"; };
+    ta.oninput = () => { c.text = ta.value; grow(); activeKey = "refresh"; clearTimeout(kwTimer); kwTimer = setTimeout(refreshKwChips, 500); };
 
     const del = document.createElement("button");
     del.className = "ghost del";
@@ -555,6 +603,7 @@ function renderCues(focusCue) {
     grow();
     if (c === focusCue) ta.focus();
   });
+  refreshKwChips();
   activeKey = "refresh";
 }
 
@@ -610,6 +659,10 @@ $("posBot").onclick = () => placeCaption(50, bottomY());
 $("exportBtn").addEventListener("click", async () => {
   const live = cues.filter(c => c.text.trim()).map(c => {
     const o = { start: c.start, end: c.end, text: c.text.trim() };
+    if (keywords.size) {
+      const toks = c.text.match(/\S+/g) || [];
+      o.em = toks.map((t, k) => keywords.has(normWord(t)) ? k : -1).filter(k => k >= 0);
+    }
     if (style.hl) {
       const toks = c.text.match(/\S+/g) || [], tw = cueWordTimes(c);
       o.words = toks.map((t, k) => ({ t, s: +tw[k].s.toFixed(2), e: +tw[k].e.toFixed(2) }));

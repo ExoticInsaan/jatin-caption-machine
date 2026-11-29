@@ -11,6 +11,8 @@ edits.json:
             "x":50,"y":80,"hl":true,"hlColor":"#FFE600"}}
 A cue may also carry "words":[{"t":"Hello","s":1.2,"e":1.6}, ...] (one entry per space-separated word). With style.hl on,
 the word being spoken is drawn in hlColor.
+A cue may also carry "em":[0,3] = positions of the space-separated words to emphasise (colour style.emColor, size
+style.emScale % of normal). The page decides which words those are; this script only draws them.
 Sizes are percentages: size = text height (em) as % of the shorter video side, outline = % of that size,
 x / y = where the bottom-centre of the caption sits, as % of the video width / height (x is kept between 10 and 90).
 """
@@ -37,6 +39,7 @@ DEFAULTS = {
     "box": False, "boxColor": "#000000", "boxOpacity": 60,
     "x": 50, "y": None,
     "hl": False, "hlColor": "#FFE600",
+    "emColor": "#FF4D4D", "emScale": 125,
 }
 MAX_CUES = 3000
 
@@ -74,6 +77,8 @@ def clean_style(raw, w, h):
     st["boxOpacity"] = num(raw.get("boxOpacity"), 0, 100, DEFAULTS["boxOpacity"])
     st["hl"] = bool(raw.get("hl", False))
     st["hlColor"] = colour(raw.get("hlColor"), DEFAULTS["hlColor"])
+    st["emColor"] = colour(raw.get("emColor"), DEFAULTS["emColor"])
+    st["emScale"] = num(raw.get("emScale"), 100, 200, DEFAULTS["emScale"])
     st["x"] = num(raw.get("x"), 10, 90, 50)
     default_y = 80 if h > w else 90  # portrait sits higher so app buttons don't cover it
     st["y"] = num(raw.get("y"), 5, 100, default_y)
@@ -105,7 +110,12 @@ def clean_cues(raw):
                 words.append((ws, we))
         if words is not None and len(words) != len(re.findall(r"\S+", text)):
             words = None  # edited so the word count no longer matches: skip highlighting for this line
-        cues.append((start, end, text, words))
+        em = set()
+        n_tok = len(re.findall(r"\S+", text))
+        raw_em = c.get("em")
+        if isinstance(raw_em, list):
+            em = {i for i in raw_em[:200] if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < n_tok}
+        cues.append((start, end, text, words, em))
     cues.sort(key=lambda c: c[0])
     return cues
 
@@ -128,15 +138,25 @@ def ass_inline(hex_rgb: str) -> str:
     return f"&H{hex_rgb[5:7]}{hex_rgb[3:5]}{hex_rgb[1:3]}".upper()
 
 
-def hl_text(text, active, hl, base) -> str:
-    """The caption text with word number `active` painted in the highlight colour."""
+def styled_text(text, active, em, st) -> str:
+    """Caption text for ASS. Word number `active` gets the highlight colour (-1 = none);
+    words whose number is in `em` get the emphasis colour and size. Everything else is left plain."""
+    hl, base, emc = ass_inline(st["hlColor"]), ass_inline(st["color"]), ass_inline(st["emColor"])
+    sc = round(st["emScale"])
     out, pos = [], 0
     for k, m in enumerate(re.finditer(r"\S+", text)):
         sep = text[pos:m.start()]
         if k > 0:
             out.append("\\N" if "\n" in sep else " ")
         tok = ass_text(m.group())
-        out.append(f"{{\\1c{hl}&}}{tok}{{\\1c{base}&}}" if k == active else tok)
+        is_em, is_hl = k in em, k == active
+        if is_em or is_hl:
+            col = hl if is_hl else emc
+            size = f"\\fscx{sc}\\fscy{sc}" if is_em else ""
+            reset = "\\fscx100\\fscy100" if is_em else ""
+            out.append(f"{{\\1c{col}&{size}}}{tok}{{\\1c{base}&{reset}}}")
+        else:
+            out.append(tok)
         pos = m.end()
     return "".join(out)
 
@@ -174,8 +194,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = []
     place = f"{{\\an2\\pos({x},{y})}}"
-    hl, base = ass_inline(st["hlColor"]), ass_inline(st["color"])
-    for a, b, t, words in cues:
+    for a, b, t, words, em in cues:
         if st["hl"] and words:
             # one event per spoken word: the same text each time, only the highlighted word moves
             n = len(words)
@@ -184,9 +203,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 k_end = b if k == n - 1 else min(max(k_start, words[k + 1][0]), b)
                 if k_end - k_start < 0.01:
                     continue
-                lines.append(f"Dialogue: 0,{ass_time(k_start)},{ass_time(k_end)},Default,,{ev_margin},{ev_margin},0,,{place}{hl_text(t, k, hl, base)}")
+                lines.append(f"Dialogue: 0,{ass_time(k_start)},{ass_time(k_end)},Default,,{ev_margin},{ev_margin},0,,{place}{styled_text(t, k, em, st)}")
         else:
-            lines.append(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Default,,{ev_margin},{ev_margin},0,,{place}{ass_text(t)}")
+            lines.append(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Default,,{ev_margin},{ev_margin},0,,{place}{styled_text(t, -1, em, st) if em else ass_text(t)}")
     return head + "\n".join(lines) + "\n"
 
 
@@ -201,13 +220,13 @@ def srt_time(t: float, vtt=False) -> str:
 def write_srt_vtt(cues, srt_path, vtt_path):
     if srt_path:
         out = []
-        for i, (a, b, t, _w) in enumerate(cues, 1):
+        for i, (a, b, t, *_r) in enumerate(cues, 1):
             out += [str(i), f"{srt_time(a)} --> {srt_time(b)}", t, ""]
         Path(srt_path).parent.mkdir(parents=True, exist_ok=True)
         Path(srt_path).write_text("\n".join(out), encoding="utf-8")
     if vtt_path:
         out = ["WEBVTT", ""]
-        for a, b, t, _w in cues:
+        for a, b, t, *_r in cues:
             out += [f"{srt_time(a, True)} --> {srt_time(b, True)}", t, ""]
         Path(vtt_path).parent.mkdir(parents=True, exist_ok=True)
         Path(vtt_path).write_text("\n".join(out), encoding="utf-8")

@@ -43,3 +43,6 @@ Drag the caption on the video (it snaps to the middle), or use Top / Middle / Bo
 
 ## Word highlight (v7)
 Whisper's word timestamps are now kept: `captions.json` cues carry `words:[{t,s,e}]` (whole words; pieces like "skin"+"care" are joined). In the editor, Word highlight (or the Karaoke quick style) colours the word being spoken. The page sends one `{t,s,e}` per space-separated word with each cue in `edits.json`; if you change the number of words in a line, the times are spread by word length. `engine/render.py` draws one ASS event per word (same text, only the highlighted word changes colour), so preview and export match. Links (auto mode) still burn plain captions.
+
+## Emphasis words (v8)
+In the editor, Emphasis words lists every word of the transcript as a chip. Tap a word (or type one) and it is drawn in `style.emColor` at `style.emScale` % size everywhere it appears (ignoring capitals and punctuation). The page works out the positions and sends them per cue as `em:[word numbers]`; `engine/render.py` only draws them (inline `\1c` + `\fscx/\fscy` tags), together with Word highlight if that is on (the spoken word then shows the highlight colour). The chosen words are kept while the page stays open, not saved in the browser.
