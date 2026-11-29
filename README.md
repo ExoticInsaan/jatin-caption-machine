@@ -36,3 +36,7 @@ Links (not gallery uploads) still use `auto` mode: transcribe and burn in one go
 
 ## Style controls (v5)
 Fonts live in `engine/fonts` (Poppins, Anton, Bebas Neue, Bangers, Pacifico, all SIL OFL). The page loads the same files for its preview that `engine/render.py` gives ffmpeg, and sizes are defined as real text height (% of the shorter video side) so preview and export match. Look settings (font, size, colours, outline, box) are remembered in the browser.
+
+## Moving the caption (v6)
+Drag the caption on the video (it snaps to the middle), or use Top / Middle / Bottom. `style.x` / `style.y` are the bottom-centre of the caption as % of the frame. Near a side the caption wraps narrower (`min(90, 2 * distance to nearest side)` %), in the page preview and in `engine/render.py` alike, so it can never run off the video.
+

@@ -10,7 +10,7 @@ edits.json:
             "box":false,"boxColor":"#000000","boxOpacity":60,
             "x":50,"y":80}}
 Sizes are percentages: size = text height (em) as % of the shorter video side, outline = % of that size,
-x / y = where the bottom-centre of the caption sits, as % of the video width / height.
+x / y = where the bottom-centre of the caption sits, as % of the video width / height (x is kept between 10 and 90).
 """
 import json
 import re
@@ -69,9 +69,9 @@ def clean_style(raw, w, h):
     st["box"] = bool(raw.get("box", False))
     st["boxColor"] = colour(raw.get("boxColor"), DEFAULTS["boxColor"])
     st["boxOpacity"] = num(raw.get("boxOpacity"), 0, 100, DEFAULTS["boxOpacity"])
-    st["x"] = num(raw.get("x"), 0, 100, 50)
+    st["x"] = num(raw.get("x"), 10, 90, 50)
     default_y = 80 if h > w else 90  # portrait sits higher so app buttons don't cover it
-    st["y"] = num(raw.get("y"), 0, 100, default_y)
+    st["y"] = num(raw.get("y"), 5, 100, default_y)
     return st
 
 
@@ -118,6 +118,10 @@ def build_ass(cues, st, w, h) -> str:
         outline_col = ass_colour(st["outlineColor"])
     x, y = round(st["x"] / 100 * w), round(st["y"] / 100 * h)
     margin = round(0.05 * w)
+    # A caption moved towards a side may only be as wide as the space on both sides of its centre,
+    # so it can never run off the frame (the page preview uses the same rule).
+    wrap_pct = min(90.0, 2 * min(st["x"], 100 - st["x"]))
+    ev_margin = max(1, round((100 - wrap_pct) / 200 * w))
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -132,7 +136,7 @@ Style: Default,{st['font']},{font_px:.2f},{ass_colour(st['color'])},&H000000FF,{
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    lines = [f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Default,,0,0,0,,{{\\an2\\pos({x},{y})}}{ass_text(t)}"
+    lines = [f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Default,,{ev_margin},{ev_margin},0,,{{\\an2\\pos({x},{y})}}{ass_text(t)}"
              for a, b, t in cues]
     return head + "\n".join(lines) + "\n"
 
