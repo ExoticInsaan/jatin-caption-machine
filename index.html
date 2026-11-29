@@ -82,7 +82,7 @@
   .tg { min-width:46px; padding:9px 14px !important; border:2px solid var(--line); background:transparent; color:var(--text); border-radius:10px; font-size:1rem; }
   .tg:disabled { opacity:.35; }
   .styler input[type=range] { width:100%; accent-color:var(--accent); margin:2px 0; }
-  #boxCtl { display:none; margin-top:10px; }
+  #boxCtl, #hlCtl { display:none; margin-top:10px; }
 </style>
 </head>
 <body>
@@ -135,7 +135,7 @@
 
   <div id="editor" class="card">
     <strong>Edit your captions</strong>
-    <p class="hint">Play the video to see the captions on it. Tap a time to jump there and change any words. Drag the caption on the video to move it. Press Enter inside a line to choose where it breaks.</p>
+    <p class="hint">Play the video to see the captions on it. Tap a time to jump there and change any words. Drag the caption on the video to move it. Turn on Word highlight to colour each word as it is spoken. Press Enter inside a line to choose where it breaks.</p>
     <div class="stage" id="stage"><video id="edVideo" controls playsinline></video><div id="guideV"></div><div id="cap"></div></div>
     <div id="cueList"></div>
     <button class="ghost" id="addCue">+ Add a line at the current time</button>
@@ -148,6 +148,8 @@
       <div class="ctl"><span class="lbl">Size <b id="sizeVal"></b></span><input type="range" id="size" min="2" max="12" step="0.1"></div>
       <div class="ctl"><span class="lbl">Text colour</span><div class="swatches" id="colorSw"></div></div>
       <div class="ctl"><span class="lbl">Emphasis</span><div class="tog"><button class="tg" id="bBold" style="font-weight:800">B</button><button class="tg" id="bItalic" style="font-style:italic">I</button></div></div>
+      <div class="ctl"><span class="lbl">Word highlight <b>colours the word being spoken</b></span><div class="tog"><button class="tg" id="hlTog">Off</button></div>
+        <div id="hlCtl"><div class="swatches" id="hlSw"></div></div></div>
       <div class="ctl"><span class="lbl">Outline <b id="outVal"></b></span><input type="range" id="outline" min="0" max="20" step="0.5"><div class="swatches" id="outSw" style="margin-top:8px"></div></div>
       <div class="ctl"><span class="lbl">Background box</span><div class="tog"><button class="tg" id="boxTog">Off</button></div>
         <div id="boxCtl"><div class="swatches" id="boxSw"></div><span class="lbl" style="margin-top:10px">Box opacity <b id="boxOpVal"></b></span><input type="range" id="boxOp" min="10" max="100" step="5"></div></div>
@@ -184,10 +186,11 @@ const PRESETS = [
   { name: "Black box",  s: { font: "Poppins",    size: 5, bold: true,  italic: false, color: "#FFFFFF", box: true, boxColor: "#000000", boxOpacity: 65 } },
   { name: "Comic",      s: { font: "Bangers",    size: 7, bold: false, italic: false, color: "#FF9F1C", outlineColor: "#000000", outline: 12, box: false } },
   { name: "Script",     s: { font: "Pacifico",   size: 5.8, bold: false, italic: false, color: "#FF6EC7", outlineColor: "#FFFFFF", outline: 7,  box: false } },
+  { name: "Karaoke",    s: { font: "Anton",      size: 6.5, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 10, box: false, hl: true, hlColor: "#FFE600" } },
   { name: "Tall",       s: { font: "Bebas Neue", size: 8, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 8,  box: false } },
 ];
-const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, x: 50, y: 80 };
-const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity"];
+const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, hl: false, hlColor: "#FFE600", x: 50, y: 80 };
+const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity", "hl", "hlColor"];
 const fontInfo = n => FONTS.find(f => f.name === n) || FONTS[0];
 
 function loadStyle() {
@@ -373,7 +376,7 @@ function makeSwatches(box, get, set) {
   };
 }
 
-function styleChanged() { layoutCaption(); saveStyle(); syncPanel(); }
+function styleChanged() { activeKey = "refresh"; layoutCaption(); saveStyle(); syncPanel(); }
 
 function applyPreset(s) {
   Object.assign(style, s);
@@ -392,7 +395,9 @@ function syncPanel() {
   $("bItalic").classList.toggle("on", style.italic);
   $("boxTog").textContent = style.box ? "On" : "Off";  $("boxTog").classList.toggle("on", style.box);
   $("boxCtl").style.display = style.box ? "block" : "none";
-  for (const id of ["colorSw", "outSw", "boxSw"]) $(id)._refresh();
+  $("hlTog").textContent = style.hl ? "On" : "Off";  $("hlTog").classList.toggle("on", style.hl);
+  $("hlCtl").style.display = style.hl ? "block" : "none";
+  for (const id of ["colorSw", "outSw", "boxSw", "hlSw"]) $(id)._refresh();
 }
 
 function buildStylePanel() {
@@ -425,6 +430,8 @@ function buildStylePanel() {
   makeSwatches($("colorSw"), () => style.color, c => { style.color = c; styleChanged(); });
   makeSwatches($("outSw"), () => style.outlineColor, c => { style.outlineColor = c; styleChanged(); });
   makeSwatches($("boxSw"), () => style.boxColor, c => { style.boxColor = c; styleChanged(); });
+  makeSwatches($("hlSw"), () => style.hlColor, c => { style.hlColor = c; styleChanged(); });
+  $("hlTog").onclick = () => { style.hl = !style.hl; styleChanged(); };
   $("size").oninput = e => { style.size = +e.target.value; styleChanged(); };
   $("outline").oninput = e => { style.outline = +e.target.value; styleChanged(); };
   $("boxOp").oninput = e => { style.boxOpacity = +e.target.value; styleChanged(); };
@@ -436,7 +443,8 @@ function buildStylePanel() {
 }
 
 function openEditor(list) {
-  cues = list.map(c => ({ start: +c.start, end: +c.end, text: String(c.text) }));
+  cues = list.map(c => ({ start: +c.start, end: +c.end, text: String(c.text),
+    words: Array.isArray(c.words) ? c.words.map(w => ({ t: String(w.t), s: +w.s, e: +w.e })) : null }));
   const v = $("edVideo");
   $("editor").style.display = "block";
   v.onloadedmetadata = () => { fitStage(); style.x = 50; style.y = bottomY(); layoutCaption(); };
@@ -453,6 +461,43 @@ function openEditor(list) {
   $("editor").scrollIntoView({ behavior: "smooth" });
 }
 
+// Start / end time of every space-separated word of a line. Uses the timings Whisper gave when the number of
+// words is unchanged (so fixing a spelling keeps the timing); otherwise spreads the line's time by word length.
+function cueWordTimes(c) {
+  if (c._wt && c._wtText === c.text) return c._wt;
+  const toks = c.text.match(/\S+/g) || [];
+  let out;
+  if (c.words && c.words.length === toks.length) out = c.words.map(w => ({ s: w.s, e: w.e }));
+  else {
+    const total = toks.reduce((n, t) => n + t.length, 0) || 1, dur = c.end - c.start;
+    let acc = 0;
+    out = toks.map(t => { const s = c.start + dur * acc / total; acc += t.length; return { s, e: c.start + dur * acc / total }; });
+  }
+  c._wt = out; c._wtText = c.text;
+  return out;
+}
+function activeWord(c, t) {
+  const tw = cueWordTimes(c);
+  let k = 0;
+  for (let n = 0; n < tw.length; n++) if (t >= tw[n].s) k = n;
+  return tw.length ? k : -1;
+}
+// Puts the caption text in the box; word number `wi` (if >= 0) gets the highlight colour.
+function renderCapText(cap, text, wi) {
+  if (wi < 0) { cap.textContent = text; return; }
+  cap.textContent = "";
+  let pos = 0, k = 0;
+  for (const m of text.matchAll(/\S+/g)) {
+    if (m.index > pos) cap.append(text.slice(pos, m.index));
+    const sp = document.createElement("span");
+    sp.textContent = m[0];
+    if (k === wi) sp.style.color = style.hlColor;
+    cap.append(sp);
+    pos = m.index + m[0].length; k++;
+  }
+  if (pos < text.length) cap.append(text.slice(pos));
+}
+
 function tick() {
   const v = $("edVideo"), t = v.currentTime;
   let i = cues.findIndex(c => t >= c.start && t < c.end && c.text.trim());
@@ -467,11 +512,12 @@ function tick() {
     });
     if (best >= 0) { i = best; ghost = true; }
   }
-  const key = i + (ghost ? "g" : "");
+  const wi = (i >= 0 && !ghost && style.hl) ? activeWord(cues[i], t) : -1;
+  const key = i + (ghost ? "g" : "") + (wi >= 0 ? "w" + wi : "");
   if (key !== activeKey) {
     activeKey = key;
     const cap = $("cap");
-    cap.textContent = i >= 0 ? cues[i].text : "";
+    renderCapText(cap, i >= 0 ? cues[i].text : "", wi);
     cap.style.display = i >= 0 ? "block" : "none";
     cap.classList.toggle("ghost", ghost);
     document.querySelectorAll(".cue").forEach((row, n) => row.classList.toggle("active", !ghost && n === i));
@@ -562,7 +608,14 @@ $("posBot").onclick = () => placeCaption(50, bottomY());
 
 /* ---------- step 3: export ---------- */
 $("exportBtn").addEventListener("click", async () => {
-  const live = cues.filter(c => c.text.trim()).map(c => ({ start: c.start, end: c.end, text: c.text.trim() }));
+  const live = cues.filter(c => c.text.trim()).map(c => {
+    const o = { start: c.start, end: c.end, text: c.text.trim() };
+    if (style.hl) {
+      const toks = c.text.match(/\S+/g) || [], tw = cueWordTimes(c);
+      o.words = toks.map((t, k) => ({ t, s: +tw[k].s.toFixed(2), e: +tw[k].e.toFixed(2) }));
+    }
+    return o;
+  });
   if (!live.length) return setStatus("There are no caption lines to export.", true, "status2");
   clearInterval(timer);
   $("result").style.display = "none";

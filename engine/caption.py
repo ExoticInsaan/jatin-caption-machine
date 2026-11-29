@@ -47,26 +47,46 @@ def fmt_time(seconds: float, vtt: bool = False) -> str:
     return f"{h:02d}:{m:02d}:{s:02d}{sep}{ms:03d}"
 
 
+def tokens_from_words(ws):
+    """Whisper 'words' -> whole words [text, start, end] (pieces without a leading space join the previous word)."""
+    toks = []
+    for x in ws:
+        w = x.word
+        if toks and not w[:1].isspace():
+            toks[-1][0] += w
+            toks[-1][2] = x.end
+        else:
+            toks.append([w, x.start, x.end])
+    out = []
+    for t, a, b in toks:
+        t = t.strip()
+        if t:
+            out.append([t, a, b])
+    return out
+
+
 def build_cues(segments, max_words=6, max_chars=36, max_dur=3.2, max_gap=0.7):
-    """Split long sentences into short, reel-style caption lines."""
+    """Split long sentences into short, reel-style caption lines.
+    Each cue is [start, end, text, words] where words is [[word, start, end], ...] or None."""
     cues = []
     if max_words <= 0:
         for s in segments:
             t = s.text.strip()
             if t:
-                cues.append([s.start, s.end, t])
+                cues.append([s.start, s.end, t, None])
     else:
         def flush(cur):
-            text = "".join(x.word for x in cur).strip()
+            toks = tokens_from_words(cur)
+            text = " ".join(t for t, _, _ in toks)
             if text:
-                cues.append([cur[0].start, cur[-1].end, text])
+                cues.append([cur[0].start, cur[-1].end, text, toks])
 
         for seg in segments:
             words = list(getattr(seg, "words", None) or [])
             if not words:
                 t = seg.text.strip()
                 if t:
-                    cues.append([seg.start, seg.end, t])
+                    cues.append([seg.start, seg.end, t, None])
                 continue
             cur = []
             for w in words:
@@ -91,21 +111,23 @@ def build_cues(segments, max_words=6, max_chars=36, max_dur=3.2, max_gap=0.7):
 
 def write_srt(cues, path: Path) -> None:
     lines = []
-    for i, (a, b, text) in enumerate(cues, 1):
+    for i, (a, b, text, _w) in enumerate(cues, 1):
         lines += [str(i), f"{fmt_time(a)} --> {fmt_time(b)}", text, ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def write_vtt(cues, path: Path) -> None:
     lines = ["WEBVTT", ""]
-    for a, b, text in cues:
+    for a, b, text, _w in cues:
         lines += [f"{fmt_time(a, True)} --> {fmt_time(b, True)}", text, ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def write_json(cues, language, path: Path) -> None:
     data = {"language": language,
-            "cues": [{"start": round(a, 2), "end": round(b, 2), "text": t} for a, b, t in cues]}
+            "cues": [{"start": round(a, 2), "end": round(b, 2), "text": t,
+                      **({"words": [{"t": x, "s": round(ws, 2), "e": round(we, 2)} for x, ws, we in w]} if w else {})}
+                     for a, b, t, w in cues]}
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
 
@@ -146,7 +168,15 @@ def main() -> None:
 
     print("3/3 Writing caption files...")
     cues = build_cues(segments, args.max_words)
-    cues = [(a, b, to_hinglish(t)) for a, b, t in cues]
+    fixed = []
+    for a, b, t, w in cues:
+        if w:
+            w = [(to_hinglish(x), ws, we) for x, ws, we in w]
+            t = " ".join(x for x, _, _ in w)
+        else:
+            t = to_hinglish(t)
+        fixed.append((a, b, t, w))
+    cues = fixed
     if not cues:
         sys.exit("No speech was found in this video.")
     stem = args.video.stem

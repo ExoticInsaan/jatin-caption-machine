@@ -40,3 +40,6 @@ Fonts live in `engine/fonts` (Poppins, Anton, Bebas Neue, Bangers, Pacifico, all
 ## Moving the caption (v6)
 Drag the caption on the video (it snaps to the middle), or use Top / Middle / Bottom. `style.x` / `style.y` are the bottom-centre of the caption as % of the frame. Near a side the caption wraps narrower (`min(90, 2 * distance to nearest side)` %), in the page preview and in `engine/render.py` alike, so it can never run off the video.
 
+
+## Word highlight (v7)
+Whisper's word timestamps are now kept: `captions.json` cues carry `words:[{t,s,e}]` (whole words; pieces like "skin"+"care" are joined). In the editor, Word highlight (or the Karaoke quick style) colours the word being spoken. The page sends one `{t,s,e}` per space-separated word with each cue in `edits.json`; if you change the number of words in a line, the times are spread by word length. `engine/render.py` draws one ASS event per word (same text, only the highlighted word changes colour), so preview and export match. Links (auto mode) still burn plain captions.
