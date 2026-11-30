@@ -28,10 +28,11 @@ from burn import display_size
 
 FONTS_DIR = Path(__file__).resolve().parent / "fonts"
 # Fonts shipped in engine/fonts (the web page loads the very same files for its preview).
-FONTS = ["Poppins", "Anton", "Bebas Neue", "Bangers", "Pacifico"]
+FONTS = ["Poppins", "Anton", "Bebas Neue", "Bangers", "Pacifico", "Titan One", "Permanent Marker", "Luckiest Guy"]
 # libass sizes text by the font's full line height (OS/2 winAscent + winDescent), not by its em size.
 # These factors (measured from the bundled files) let "size" mean the same thing for every font.
-FONT_WIN = {"Poppins": 1.7620, "Anton": 1.7334, "Bebas Neue": 1.3000, "Bangers": 1.7570, "Pacifico": 1.9350}
+FONT_WIN = {"Poppins": 1.7620, "Anton": 1.7334, "Bebas Neue": 1.3000, "Bangers": 1.7570, "Pacifico": 1.9350,
+            "Titan One": 1.1450, "Permanent Marker": 1.4268, "Luckiest Guy": 1.2256}
 
 DEFAULTS = {
     "font": "Poppins", "size": 5.4, "bold": True, "italic": False,
@@ -40,6 +41,10 @@ DEFAULTS = {
     "x": 50, "y": None,
     "hl": False, "hlColor": "#FFE600",
     "emColor": "#FF4D4D", "emScale": 125,
+    # effects (used by the templates): uppercase, pop-in, tilt in degrees, neon glow, hard 3D shadow,
+    # size of the spoken word, letter spacing (% of text size), colours the words take turns in
+    "upper": False, "pop": False, "tilt": 0, "glow": 0, "glowColor": "#00E5FF",
+    "shadow": 0, "shadowColor": "#000000", "hlScale": 100, "spacing": 0, "wordColors": [],
 }
 MAX_CUES = 3000
 
@@ -78,7 +83,18 @@ def clean_style(raw, w, h):
     st["hl"] = bool(raw.get("hl", False))
     st["hlColor"] = colour(raw.get("hlColor"), DEFAULTS["hlColor"])
     st["emColor"] = colour(raw.get("emColor"), DEFAULTS["emColor"])
-    st["emScale"] = num(raw.get("emScale"), 100, 200, DEFAULTS["emScale"])
+    st["emScale"] = 100 if st["box"] else num(raw.get("emScale"), 100, 200, DEFAULTS["emScale"])
+    st["upper"] = bool(raw.get("upper", False))
+    st["pop"] = bool(raw.get("pop", False))
+    st["tilt"] = num(raw.get("tilt"), -15, 15, 0)
+    st["glow"] = 0 if st["box"] else num(raw.get("glow"), 0, 30, 0)   # a glow needs letters, not a box
+    st["glowColor"] = colour(raw.get("glowColor"), DEFAULTS["glowColor"])
+    st["shadow"] = num(raw.get("shadow"), 0, 20, 0)
+    st["shadowColor"] = colour(raw.get("shadowColor"), DEFAULTS["shadowColor"])
+    st["hlScale"] = 100 if st["box"] else num(raw.get("hlScale"), 100, 170, 100)
+    st["spacing"] = num(raw.get("spacing"), -5, 30, 0)
+    wc = raw.get("wordColors")
+    st["wordColors"] = [c for c in wc[:6] if colour(c, None)] if isinstance(wc, list) else []
     st["x"] = num(raw.get("x"), 10, 90, 50)
     default_y = 80 if h > w else 90  # portrait sits higher so app buttons don't cover it
     st["y"] = num(raw.get("y"), 5, 100, default_y)
@@ -138,23 +154,32 @@ def ass_inline(hex_rgb: str) -> str:
     return f"&H{hex_rgb[5:7]}{hex_rgb[3:5]}{hex_rgb[1:3]}".upper()
 
 
-def styled_text(text, active, em, st) -> str:
-    """Caption text for ASS. Word number `active` gets the highlight colour (-1 = none);
-    words whose number is in `em` get the emphasis colour and size. Everything else is left plain."""
+def styled_text(text, active, em, st, force_col=None) -> str:
+    """Caption text for ASS. Word number `active` gets the highlight colour/size (-1 = none), words in `em` the
+    emphasis colour/size, and the other words take turns in style.wordColors. `force_col` paints every
+    coloured word in one colour (used for the glow layer). Plain words get no tags at all."""
     hl, base, emc = ass_inline(st["hlColor"]), ass_inline(st["color"]), ass_inline(st["emColor"])
-    sc = round(st["emScale"])
+    wcols = [ass_inline(c) for c in st["wordColors"]]
+    em_sc, hl_sc = round(st["emScale"]), round(st["hlScale"])
+    after = force_col or base
+    if st["upper"]:
+        text = text.upper()
     out, pos = [], 0
     for k, m in enumerate(re.finditer(r"\S+", text)):
         sep = text[pos:m.start()]
         if k > 0:
             out.append("\\N" if "\n" in sep else " ")
         tok = ass_text(m.group())
-        is_em, is_hl = k in em, k == active
-        if is_em or is_hl:
-            col = hl if is_hl else emc
-            size = f"\\fscx{sc}\\fscy{sc}" if is_em else ""
-            reset = "\\fscx100\\fscy100" if is_em else ""
-            out.append(f"{{\\1c{col}&{size}}}{tok}{{\\1c{base}&{reset}}}")
+        col, sc = (wcols[k % len(wcols)] if wcols else None), 100
+        if k in em:
+            col, sc = emc, em_sc
+        if k == active:
+            col, sc = hl, max(sc, hl_sc)
+        if col or sc != 100:
+            col = (force_col or col)
+            on = (f"\\1c{col}&" if col else "") + (f"\\fscx{sc}\\fscy{sc}" if sc != 100 else "")
+            off = (f"\\1c{after}&" if col else "") + ("\\fscx100\\fscy100" if sc != 100 else "")
+            out.append(f"{{{on}}}{tok}{{{off}}}")
         else:
             out.append(tok)
         pos = m.end()
@@ -172,6 +197,8 @@ def build_ass(cues, st, w, h) -> str:
     else:
         border_style = 1
         outline_col = ass_colour(st["outlineColor"])
+    shadow_px = em_px * st["shadow"] / 100
+    spacing_px = em_px * st["spacing"] / 100
     x, y = round(st["x"] / 100 * w), round(st["y"] / 100 * h)
     margin = round(0.05 * w)
     # A caption moved towards a side may only be as wide as the space on both sides of its centre,
@@ -187,14 +214,41 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{st['font']},{font_px:.2f},{ass_colour(st['color'])},&H000000FF,{outline_col},&H00000000,{-1 if st['bold'] else 0},{-1 if st['italic'] else 0},0,0,100,100,0,0,{border_style},{outline_px:.2f},0,2,{margin},{margin},0,1
+Style: Default,{st['font']},{font_px:.2f},{ass_colour(st['color'])},&H000000FF,{outline_col},{ass_colour(st['shadowColor'])},{-1 if st['bold'] else 0},{-1 if st['italic'] else 0},0,0,100,100,{spacing_px:.2f},0,{border_style},{outline_px:.2f},{shadow_px:.2f},2,{margin},{margin},0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = []
-    place = f"{{\\an2\\pos({x},{y})}}"
+    place = f"\\an2\\pos({x},{y})\\org({x},{y})" + (f"\\frz{-st['tilt']:g}" if st["tilt"] else "")  # \\frz turns the other way round
+    needs_style = bool(st["wordColors"])
+    glow_tags = ""
+    if st["glow"]:
+        g = em_px * st["glow"] / 100
+        gc = ass_inline(st["glowColor"])
+        glow_tags = f"\\1c{gc}&\\3c{gc}&\\bord{outline_px + g * 0.45:.2f}\\blur{g * 0.7:.2f}\\shad0"
+
+    def emit(start, end, markup, glow_markup, plain, pop):
+        """One caption line on screen: its glow underneath if the style has one, or, with a box, the box as one
+        unbroken piece (libass draws a separate box per colour change, which leaves seams) with the words on top."""
+        pop_tag = "\\fscx80\\fscy80\\t(0,140,\\fscx100\\fscy100)" if pop else ""
+
+        def ev(layer, tags, text):
+            lines.append(f"Dialogue: {layer},{ass_time(start)},{ass_time(end)},Default,,{ev_margin},{ev_margin},0,,{{{place}{tags}{pop_tag}}}{text}")
+
+        if glow_tags:
+            ev(0, glow_tags, glow_markup)
+        if st["box"] and "{" in markup:
+            ev(1, "\\1a&HFF&", plain)
+            ev(2, "\\bord0\\shad0", markup)
+        else:
+            ev(1, "", markup)
+
+    glow_col = ass_inline(st["glowColor"])
     for a, b, t, words, em in cues:
+        pop = st["pop"]
+        plain = ass_text(t.upper() if st["upper"] else t)
+        styled = bool(em) or needs_style
         if st["hl"] and words:
             # one event per spoken word: the same text each time, only the highlighted word moves
             n = len(words)
@@ -203,9 +257,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 k_end = b if k == n - 1 else min(max(k_start, words[k + 1][0]), b)
                 if k_end - k_start < 0.01:
                     continue
-                lines.append(f"Dialogue: 0,{ass_time(k_start)},{ass_time(k_end)},Default,,{ev_margin},{ev_margin},0,,{place}{styled_text(t, k, em, st)}")
+                emit(k_start, k_end, styled_text(t, k, em, st),
+                     styled_text(t, k, em, st, force_col=glow_col) if glow_tags else "", plain, pop)
+                pop = False
         else:
-            lines.append(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},Default,,{ev_margin},{ev_margin},0,,{place}{styled_text(t, -1, em, st) if em else ass_text(t)}")
+            emit(a, b, styled_text(t, -1, em, st) if styled else plain,
+                 (styled_text(t, -1, em, st, force_col=glow_col) if styled else plain) if glow_tags else "", plain, pop)
     return head + "\n".join(lines) + "\n"
 
 

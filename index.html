@@ -62,6 +62,10 @@
   @font-face { font-family:"Bangers"; src:url(/engine/fonts/Bangers-Regular.ttf); font-display:swap; ascent-override:140.1%; descent-override:35.6%; line-gap-override:0%; }
   @font-face { font-family:"Pacifico"; src:url(/engine/fonts/Pacifico-Regular.ttf); font-display:swap; ascent-override:147.8%; descent-override:45.7%; line-gap-override:0%; }
 
+  @font-face { font-family:"Titan One"; src:url(/engine/fonts/TitanOne-Regular.ttf); font-display:swap; ascent-override:97.0%; descent-override:17.5%; line-gap-override:0%; }
+  @font-face { font-family:"Permanent Marker"; src:url(/engine/fonts/PermanentMarker-Regular.ttf); font-display:swap; ascent-override:110.9%; descent-override:31.7%; line-gap-override:0%; }
+  @font-face { font-family:"Luckiest Guy"; src:url(/engine/fonts/LuckiestGuy-Regular.ttf); font-display:swap; ascent-override:97.9%; descent-override:24.6%; line-gap-override:0%; }
+
   .stage { position:sticky; top:8px; z-index:6; }
   .styler { margin-top:16px; border-top:1px solid var(--line); padding-top:6px; }
   .styler button { margin:0; width:auto; }
@@ -72,6 +76,8 @@
   .scroll > button { flex:0 0 auto; }
   .preset { width:78px !important; padding:8px 4px !important; background:#20242d; color:#fff; border:2px solid transparent; border-radius:10px; text-align:center; }
   .preset .pv { display:block; font-size:1.5rem; line-height:1.3; }
+  .tpl { width:112px !important; }
+  .tpl .pv { font-size:1.15rem !important; line-height:1.5 !important; white-space:nowrap; overflow:hidden; }
   .preset small { display:block; font-size:.7rem; color:#b9c0cc; margin-top:2px; font-weight:600; }
   .chip { padding:9px 14px !important; border:2px solid var(--line); background:transparent; color:var(--text); border-radius:999px; font-size:1.05rem; font-weight:400; }
   .on { border-color:var(--accent) !important; box-shadow:0 0 0 1px var(--accent); }
@@ -147,6 +153,7 @@
       <strong>Style</strong>
       <div class="ctl"><span class="lbl">Position <b>or drag the caption on the video</b></span>
         <div class="tog"><button class="tg" id="posTop">Top</button><button class="tg" id="posMid">Middle</button><button class="tg" id="posBot">Bottom</button></div></div>
+      <div class="ctl"><span class="lbl">Templates <b>one tap: font, colours and effects</b></span><div class="scroll" id="templates"></div></div>
       <div class="ctl"><span class="lbl">Quick styles</span><div class="scroll" id="presets"></div></div>
       <div class="ctl"><span class="lbl">Font <b id="fontNote"></b></span><div class="scroll" id="fontChips"></div></div>
       <div class="ctl"><span class="lbl">Size <b id="sizeVal"></b></span><input type="range" id="size" min="2" max="12" step="0.1"></div>
@@ -154,6 +161,13 @@
       <div class="ctl"><span class="lbl">Emphasis</span><div class="tog"><button class="tg" id="bBold" style="font-weight:800">B</button><button class="tg" id="bItalic" style="font-style:italic">I</button></div></div>
       <div class="ctl"><span class="lbl">Word highlight <b>colours the word being spoken</b></span><div class="tog"><button class="tg" id="hlTog">Off</button></div>
         <div id="hlCtl"><div class="swatches" id="hlSw"></div></div></div>
+      <div class="ctl"><span class="lbl">Effects</span>
+        <div class="tog"><button class="tg" id="upTog">ABC</button><button class="tg" id="popTog">Pop-in</button></div>
+        <span class="lbl" style="margin-top:12px">Tilt <b id="tiltVal"></b></span><input type="range" id="tilt" min="-12" max="12" step="1">
+        <span class="lbl" style="margin-top:12px">Glow <b id="glowVal"></b></span><input type="range" id="glow" min="0" max="25" step="1">
+        <div class="swatches" id="glowSw" style="margin-top:8px"></div>
+        <span class="lbl" style="margin-top:12px">3D shadow <b id="shadowVal"></b></span><input type="range" id="shadow" min="0" max="15" step="1">
+        <div class="swatches" id="shadowSw" style="margin-top:8px"></div></div>
       <div class="ctl"><span class="lbl">Emphasis words <b id="kwCount"></b></span>
         <p class="hint" style="margin:0 0 6px">Tap a word to make it stand out everywhere it appears in the video.</p>
         <div class="swatches" id="emSw"></div>
@@ -188,7 +202,8 @@ let sourceUrl = "";   // public link of the uploaded video (used by the editor a
 let cues = [];        // [{start, end, text}]
 let activeKey = "none";
 let raf = 0;
-const FONTS = [{ name: "Poppins", weights: true }, { name: "Anton" }, { name: "Bebas Neue" }, { name: "Bangers" }, { name: "Pacifico" }];
+const FONTS = [{ name: "Poppins", weights: true }, { name: "Anton" }, { name: "Bebas Neue" }, { name: "Bangers" }, { name: "Pacifico" },
+               { name: "Titan One" }, { name: "Permanent Marker" }, { name: "Luckiest Guy" }];
 const COLORS = ["#FFFFFF", "#FFE600", "#FF9F1C", "#FF4D4D", "#FF6EC7", "#7CFC00", "#00E5FF", "#4D7CFF", "#000000"];
 const PRESETS = [
   { name: "Classic",    s: { font: "Poppins",    size: 5.4, bold: true,  italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 9,  box: false } },
@@ -199,15 +214,32 @@ const PRESETS = [
   { name: "Karaoke",    s: { font: "Anton",      size: 6.5, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 10, box: false, hl: true, hlColor: "#FFE600" } },
   { name: "Tall",       s: { font: "Bebas Neue", size: 8, bold: false, italic: false, color: "#FFFFFF", outlineColor: "#000000", outline: 8,  box: false } },
 ];
-const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, hl: false, hlColor: "#FFE600", emColor: "#FF4D4D", emScale: 125, x: 50, y: 80 };
-const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity", "hl", "hlColor", "emColor", "emScale"];
+// effects that the templates switch on (a template or quick style always resets them first)
+const EFFECT_DEFAULTS = { upper: false, pop: false, tilt: 0, glow: 0, glowColor: "#00E5FF", shadow: 0, shadowColor: "#000000", hlScale: 100, spacing: 0, wordColors: [] };
+const tpl = o => ({ bold: false, italic: false, box: false, outline: 0, outlineColor: "#000000", hl: false, ...o });
+const TEMPLATES = [
+  { name: "Neon Night", s: tpl({ font: "Titan One", size: 5.4, color: "#FFFFFF", outlineColor: "#00E5FF", outline: 1.5, glow: 14, glowColor: "#00E5FF", upper: true, hl: true, hlColor: "#FF2E88", hlScale: 112, spacing: 2, pop: true }) },
+  { name: "Hustle",     s: tpl({ font: "Anton", size: 7, color: "#FFFFFF", outline: 10, shadow: 6, shadowColor: "#FF3B30", upper: true, hl: true, hlColor: "#FFE600", hlScale: 120, pop: true }) },
+  { name: "Pop Art",    s: tpl({ font: "Bangers", size: 7.5, color: "#FFFFFF", outline: 12, shadow: 5, wordColors: ["#FFE600", "#FF4D4D", "#00E5FF", "#FFFFFF"], tilt: -4, upper: true, pop: true }) },
+  { name: "Marker",     s: tpl({ font: "Permanent Marker", size: 6, color: "#FFFFFF", outline: 9, tilt: -3, hl: true, hlColor: "#FFE600", hlScale: 115, pop: true }) },
+  { name: "Bubblegum",  s: tpl({ font: "Luckiest Guy", size: 6.5, color: "#FF6EC7", outlineColor: "#FFFFFF", outline: 9, shadow: 5, shadowColor: "#7A1B5A", tilt: 2, hl: true, hlColor: "#FFE600", hlScale: 112, pop: true }) },
+  { name: "Cinema",     s: tpl({ font: "Bebas Neue", size: 8, color: "#FFFFFF", outline: 4, shadow: 2, spacing: 8, upper: true }) },
+  { name: "Retro 3D",   s: tpl({ font: "Titan One", size: 5.8, color: "#FFE600", outline: 6, shadow: 8, shadowColor: "#FF2E88", upper: true, pop: true }) },
+  { name: "Fire",       s: tpl({ font: "Anton", size: 7, color: "#FF9F1C", outlineColor: "#7A1500", outline: 8, glow: 16, glowColor: "#FF3B00", upper: true, hl: true, hlColor: "#FFFFFF", hlScale: 118 }) },
+  { name: "Boxed Pop",  s: tpl({ font: "Poppins", size: 4.8, bold: true, color: "#FFFFFF", box: true, boxColor: "#000000", boxOpacity: 70, upper: true, hl: true, hlColor: "#FFE600", pop: true }) },
+  { name: "Rainbow",    s: tpl({ font: "Luckiest Guy", size: 6.5, color: "#FFFFFF", outline: 10, shadow: 4, wordColors: ["#FF4D4D", "#FF9F1C", "#FFE600", "#7CFC00", "#00E5FF", "#FF6EC7"], tilt: 3, pop: true }) },
+  { name: "Ghost",      s: tpl({ font: "Poppins", size: 5, italic: true, color: "#FFFFFF", glow: 10, glowColor: "#FFFFFF", spacing: 3, hl: true, hlColor: "#BDEBFF", hlScale: 108 }) },
+];
+const DEFAULT_STYLE = { ...PRESETS[0].s, boxColor: "#000000", boxOpacity: 60, hl: false, hlColor: "#FFE600", emColor: "#FF4D4D", emScale: 125, ...EFFECT_DEFAULTS, x: 50, y: 80 };
+const LOOK_KEYS = ["font", "size", "bold", "italic", "color", "outlineColor", "outline", "box", "boxColor", "boxOpacity", "hl", "hlColor", "emColor", "emScale", ...Object.keys(EFFECT_DEFAULTS)];
 const fontInfo = n => FONTS.find(f => f.name === n) || FONTS[0];
 
 function loadStyle() {
   const st = { ...DEFAULT_STYLE };
   try {
     const saved = JSON.parse(localStorage.getItem("jcm_style_v2") || "{}");
-    for (const k of LOOK_KEYS) if (k in saved && typeof saved[k] === typeof st[k]) st[k] = saved[k];
+    for (const k of LOOK_KEYS) if (k in saved && typeof saved[k] === typeof st[k] && Array.isArray(saved[k]) === Array.isArray(st[k])) st[k] = saved[k];
+    st.wordColors = st.wordColors.filter(c => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 6);
   } catch (e) { /* storage unavailable: use defaults */ }
   if (!FONTS.some(f => f.name === st.font)) st.font = DEFAULT_STYLE.font;
   if (!fontInfo(st.font).weights) st.bold = false;
@@ -343,6 +375,7 @@ function fitStage() {
 
 // Draws the caption the same way the exported video will (size = % of the shorter side).
 const PREVIEW_SCALE = 1;   // tuned so the preview matches the exported video
+const capTransform = sc => `translate(-50%,-100%) rotate(${style.tilt}deg) scale(${sc})`;
 function layoutCaption() {
   const st = $("stage"), cap = $("cap");
   const px = style.size / 100 * Math.min(st.clientWidth, st.clientHeight) * PREVIEW_SCALE;
@@ -356,6 +389,14 @@ function layoutCaption() {
   cap.style.top = style.y + "%";
   // same rule as the exported video: a caption near a side may only be as wide as the room on both sides of its centre
   cap.style.maxWidth = Math.min(90, 2 * Math.min(style.x, 100 - style.x)) + "%";
+  cap.style.textTransform = style.upper ? "uppercase" : "none";
+  cap.style.letterSpacing = style.spacing ? (style.spacing / 100) + "em" : "normal";
+  cap.style.transformOrigin = "50% 100%";
+  cap.style.transform = capTransform(1);
+  const sh = [];
+  if (style.shadow) sh.push(`${px * style.shadow / 100}px ${px * style.shadow / 100}px 0 ${style.shadowColor}`);
+  if (style.glow && !style.box) { const g = px * style.glow / 100; sh.push(`0 0 ${g * 0.7}px ${style.glowColor}`, `0 0 ${g * 1.4}px ${style.glowColor}`); }
+  cap.style.textShadow = sh.join(",") || "none";
   if (style.box) {
     const h = style.boxColor, a = style.boxOpacity / 100;
     cap.style.background = `rgba(${parseInt(h.slice(1, 3), 16)},${parseInt(h.slice(3, 5), 16)},${parseInt(h.slice(5, 7), 16)},${a})`;
@@ -389,7 +430,7 @@ function makeSwatches(box, get, set) {
 function styleChanged() { activeKey = "refresh"; layoutCaption(); saveStyle(); syncPanel(); }
 
 function applyPreset(s) {
-  Object.assign(style, s);
+  Object.assign(style, EFFECT_DEFAULTS, s, { wordColors: [...(s.wordColors || [])] });
   if (!fontInfo(style.font).weights) style.bold = false; else boldPref = style.bold;
   styleChanged();
 }
@@ -408,10 +449,53 @@ function syncPanel() {
   $("hlTog").textContent = style.hl ? "On" : "Off";  $("hlTog").classList.toggle("on", style.hl);
   $("hlCtl").style.display = style.hl ? "block" : "none";
   $("emScale").value = style.emScale;     $("emScaleVal").textContent = Math.round(style.emScale) + "%";
-  for (const id of ["colorSw", "outSw", "boxSw", "hlSw", "emSw"]) $(id)._refresh();
+  $("upTog").classList.toggle("on", style.upper);   $("popTog").classList.toggle("on", style.pop);
+  for (const [id, key, unit] of [["tilt", "tilt", "°"], ["glow", "glow", ""], ["shadow", "shadow", ""]]) {
+    $(id).value = style[key]; $(id + "Val").textContent = style[key] ? Math.round(style[key]) + unit : "off";
+  }
+  $("glow").disabled = style.box;  $("glowVal").textContent = style.box ? "not with a box" : $("glowVal").textContent;
+  $("glowSw").style.display = style.glow && !style.box ? "flex" : "none";
+  $("shadowSw").style.display = style.shadow ? "flex" : "none";
+  for (const id of ["colorSw", "outSw", "boxSw", "hlSw", "emSw", "glowSw", "shadowSw"]) $(id)._refresh();
+}
+
+// A small sample of a template's look (same CSS rules as the real caption, just smaller).
+function tilePreview(pv, s) {
+  const px = 20;
+  pv.style.fontFamily = `"${s.font}", system-ui, sans-serif`;
+  pv.style.fontWeight = s.bold ? "700" : "400";
+  pv.style.fontStyle = s.italic ? "italic" : "normal";
+  pv.style.color = s.color;
+  pv.style.textTransform = s.upper ? "uppercase" : "none";
+  if (s.spacing) pv.style.letterSpacing = (s.spacing / 100) + "em";
+  if (s.tilt) pv.style.transform = `rotate(${s.tilt}deg)`;
+  if (s.box) { pv.style.background = `rgba(0,0,0,${s.boxOpacity / 100})`; pv.style.borderRadius = "4px"; }
+  else if (s.outline) { pv.style.webkitTextStroke = `${Math.max(1, s.outline / 5)}px ${s.outlineColor}`; pv.style.paintOrder = "stroke fill"; }
+  const sh = [];
+  if (s.shadow) sh.push(`${px * s.shadow / 100 * 1.4}px ${px * s.shadow / 100 * 1.4}px 0 ${s.shadowColor || "#000"}`);
+  if (s.glow && !s.box) sh.push(`0 0 ${px * s.glow / 100 * 0.7}px ${s.glowColor}`, `0 0 ${px * s.glow / 100 * 1.4}px ${s.glowColor}`);
+  if (sh.length) pv.style.textShadow = sh.join(",");
+  const words = ["Wow", "nice"], wc = s.wordColors || [];
+  words.forEach((w, k) => {
+    const sp = document.createElement("span");
+    sp.textContent = w;
+    if (wc.length) sp.style.color = wc[k % wc.length];
+    if (s.hl && k === 1) sp.style.color = s.hlColor;
+    pv.append(sp);
+    if (k === 0) pv.append(" ");
+  });
 }
 
 function buildStylePanel() {
+  TEMPLATES.forEach(t => {
+    const b = document.createElement("button");
+    b.className = "preset tpl";
+    b.innerHTML = '<span class="pv"></span><small></small>';
+    b.querySelector("small").textContent = t.name;
+    tilePreview(b.querySelector(".pv"), t.s);
+    b.onclick = () => applyPreset(t.s);
+    $("templates").append(b);
+  });
   PRESETS.forEach(p => {
     const b = document.createElement("button");
     b.className = "preset";
@@ -443,6 +527,11 @@ function buildStylePanel() {
   makeSwatches($("boxSw"), () => style.boxColor, c => { style.boxColor = c; styleChanged(); });
   makeSwatches($("hlSw"), () => style.hlColor, c => { style.hlColor = c; styleChanged(); });
   $("hlTog").onclick = () => { style.hl = !style.hl; styleChanged(); };
+  $("upTog").onclick = () => { style.upper = !style.upper; styleChanged(); };
+  $("popTog").onclick = () => { style.pop = !style.pop; styleChanged(); if (style.pop) popCap(); };
+  for (const k of ["tilt", "glow", "shadow"]) $(k).oninput = e => { style[k] = +e.target.value; styleChanged(); };
+  makeSwatches($("glowSw"), () => style.glowColor, c => { style.glowColor = c; styleChanged(); });
+  makeSwatches($("shadowSw"), () => style.shadowColor, c => { style.shadowColor = c; styleChanged(); });
   makeSwatches($("emSw"), () => style.emColor, c => { style.emColor = c; styleChanged(); });
   $("emScale").oninput = e => { style.emScale = +e.target.value; styleChanged(); };
   $("kwAddBtn").onclick = () => { addKeywords($("kwAdd").value); $("kwAdd").value = ""; };
@@ -530,21 +619,27 @@ function activeWord(c, t) {
 }
 // Puts the caption text in the box; word number `wi` (if >= 0) gets the highlight colour.
 function renderCapText(cap, text, wi) {
-  const useKw = keywords.size > 0;
-  if (wi < 0 && !useKw) { cap.textContent = text; return; }
+  const useKw = keywords.size > 0, wc = style.wordColors;
+  if (wi < 0 && !useKw && !wc.length) { cap.textContent = text; return; }
   cap.textContent = "";
+  const emSc = style.box ? 100 : style.emScale, hlSc = style.box ? 100 : style.hlScale;   // a box keeps its words one size
   let pos = 0, k = 0;
   for (const m of text.matchAll(/\S+/g)) {
     if (m.index > pos) cap.append(text.slice(pos, m.index));
     const sp = document.createElement("span");
     sp.textContent = m[0];
-    if (useKw && keywords.has(normWord(m[0]))) { sp.style.color = style.emColor; sp.style.fontSize = style.emScale + "%"; }
-    if (k === wi) sp.style.color = style.hlColor;
+    let col = wc.length ? wc[k % wc.length] : "", sc = 100;
+    if (useKw && keywords.has(normWord(m[0]))) { col = style.emColor; sc = emSc; }
+    if (k === wi) { col = style.hlColor; sc = Math.max(sc, hlSc); }
+    if (col) sp.style.color = col;
+    if (sc !== 100) sp.style.fontSize = sc + "%";
     cap.append(sp);
     pos = m.index + m[0].length; k++;
   }
   if (pos < text.length) cap.append(text.slice(pos));
 }
+let lastCue = -1;
+function popCap() { $("cap").animate([{ transform: capTransform(0.8) }, { transform: capTransform(1) }], { duration: 140, easing: "ease-out" }); }
 
 function tick() {
   const v = $("edVideo"), t = v.currentTime;
@@ -564,6 +659,8 @@ function tick() {
   const key = i + (ghost ? "g" : "") + (wi >= 0 ? "w" + wi : "");
   if (key !== activeKey) {
     activeKey = key;
+    if (style.pop && i >= 0 && !ghost && i !== lastCue) popCap();
+    lastCue = ghost ? lastCue : i;
     const cap = $("cap");
     renderCapText(cap, i >= 0 ? cues[i].text : "", wi);
     cap.style.display = i >= 0 ? "block" : "none";
