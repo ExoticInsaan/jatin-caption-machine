@@ -2,6 +2,8 @@
 """Jatin Caption Machine - generate captions (.srt / .vtt) from any video."""
 import argparse
 import json
+import time
+import os
 import re
 import subprocess
 import sys
@@ -154,11 +156,14 @@ def main() -> None:
         extract_audio(args.video, wav)
 
         print(f"2/3 Transcribing with Whisper ({args.model})...")
-        model = WhisperModel(args.model, device="cpu", compute_type="int8")
+        t0 = time.time()
+        # int8 on every CPU core; beam_size=1 (greedy) is a lot quicker than the default 5 for little loss
+        model = WhisperModel(args.model, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
+        print(f"    model ready in {time.time() - t0:.1f}s")
         # Hindi / Hinglish: a Roman-script prompt makes Whisper write like WhatsApp ("me chahta hun ki")
         # instead of Devanagari. Auto-detect often calls Hinglish Marathi / Urdu / Nepali, which gives garbage
         # words, so anything Hindi-like (or clearly mixed) is redone as Hindi with the Hinglish prompt.
-        opts = dict(vad_filter=True, word_timestamps=args.max_words > 0, condition_on_previous_text=False)
+        opts = dict(vad_filter=True, word_timestamps=args.max_words > 0, condition_on_previous_text=False, beam_size=1)
         lang = args.language
         if lang == "hi":
             segments, info = model.transcribe(str(wav), language="hi", initial_prompt=HINGLISH_PROMPT, **opts)
@@ -170,7 +175,9 @@ def main() -> None:
                 if info.language in HINDI_LIKE or mixed:
                     print(f"    Detected {info.language} ({info.language_probability:.0%}): using Hindi + Hinglish spelling")
                     segments, info = model.transcribe(str(wav), language="hi", initial_prompt=HINGLISH_PROMPT, **opts)
+        t1 = time.time()
         segments = list(segments)
+        print(f"    transcribed in {time.time() - t1:.1f}s")
         print(f"    Detected language: {info.language} ({info.language_probability:.0%})")
 
     print("3/3 Writing caption files...")

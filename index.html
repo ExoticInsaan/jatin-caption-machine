@@ -114,8 +114,8 @@
         <select id="model">
           <option value="tiny">Tiny (fastest)</option>
           <option value="base">Base</option>
-          <option value="small">Small (faster, less accurate)</option>
-          <option value="medium" selected>Medium (recommended for Hinglish)</option>
+          <option value="small" selected>Small (fast, recommended)</option>
+          <option value="medium">Medium (best accuracy, 2-3x slower)</option>
         </select>
       </div>
       <div>
@@ -302,7 +302,7 @@ function poll(jobId, statusId, label) {
     else if (s.state === "error") fail(s.message || "Something went wrong.", statusId);
     else if (Date.now() - started > 100 * 60000) fail("This is taking too long. Please try a shorter video.", statusId);
     else setStatus(`${label}... (${Math.floor((Date.now() - started) / 60000)} min elapsed)`, false, statusId);
-  }, 8000);
+  }, 3000);
 }
 
 function showResult(s, statusId) {

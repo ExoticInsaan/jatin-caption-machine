@@ -54,7 +54,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Export only needs ffmpeg and the standard-library renderer, so it skips Python setup and Whisper entirely.
       - uses: actions/setup-python@v5
+        if: ${{ inputs.mode != 'export' }}
         with:
           python-version: "3.11"
           cache: pip
@@ -65,11 +67,34 @@ jobs:
           node-version: "22"
 
       - name: Install tools
+        env:
+          MODE: ${{ inputs.mode }}
+          VIDEO_URL: ${{ inputs.video_url }}
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y ffmpeg fonts-noto-core
-          pip install -r engine/requirements.txt yt-dlp
-          npm install --prefix engine --silent
+          # ffmpeg (apt) and the Python packages install side by side. apt-get update only runs if the
+          # plain install fails, and nothing is installed that this mode does not use.
+          install_ffmpeg() {
+            if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -filters 2>/dev/null | grep -q " ass " && fc-list 2>/dev/null | grep -qi "noto sans"; then
+              return 0
+            fi
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core \
+              || { sudo apt-get update -y && sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-core; }
+          }
+          install_python() {
+            if [ "$MODE" = "export" ]; then return 0; fi
+            pkgs="-r engine/requirements.txt"
+            case "$VIDEO_URL" in
+              *.supabase.co/storage/*|*.blob.vercel-storage.com/*) ;;   # our own uploads are fetched with curl
+              *) pkgs="$pkgs yt-dlp" ;;
+            esac
+            pip install $pkgs
+          }
+          install_ffmpeg & ffmpeg_pid=$!
+          install_python & python_pid=$!
+          status=0
+          wait "$ffmpeg_pid" || status=1
+          wait "$python_pid" || status=1
+          exit "$status"
 
       - name: Cache Whisper model
         if: ${{ inputs.mode != 'export' }}
@@ -121,7 +146,7 @@ jobs:
         if: ${{ inputs.mode == 'export' }}
         run: |
           VIDEO=$(ls input/* | head -n 1)
-          python engine/render.py "$VIDEO" edits/edits.json out/captioned.mp4 --srt out/captions.srt --vtt out/captions.vtt
+          python3 engine/render.py "$VIDEO" edits/edits.json out/captioned.mp4 --srt out/captions.srt --vtt out/captions.vtt
 
       - name: Send results back to the website
         if: ${{ inputs.job_id != '' }}
@@ -146,7 +171,6 @@ jobs:
         run: |
           mkdir -p out
           echo "Something went wrong while processing this video. Make sure it has clear speech, or try the Small model." > out/error.txt
-          npm install --prefix engine --silent || true
           node engine/upload_result.mjs out/error.txt:error.txt || true
 
       - name: Save files (manual runs only)
