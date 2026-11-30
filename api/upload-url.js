@@ -20,7 +20,6 @@ module.exports = async (req, res) => {
 
   try {
     if (b.kind === "input") {
-      if (process.env.ACCESS_CODE && b.code !== process.env.ACCESS_CODE) return res.status(401).json({ error: "Wrong access code" });
       const name = String(b.filename || "");
       if (!/^[A-Za-z0-9._-]{1,100}$/.test(name)) return res.status(400).json({ error: "Bad file name" });
       if (!/^video\//.test(String(b.contentType || ""))) return res.status(400).json({ error: "Only video files are allowed" });
@@ -28,7 +27,6 @@ module.exports = async (req, res) => {
     }
 
     if (b.kind === "edits") {
-      if (process.env.ACCESS_CODE && b.code !== process.env.ACCESS_CODE) return res.status(401).json({ error: "Wrong access code" });
       return res.status(200).json(await signedUpload(`inputs/${jobId}/edits.json`));
     }
 

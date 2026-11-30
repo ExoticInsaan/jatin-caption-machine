@@ -18,7 +18,6 @@ Actions tab > Jatin Caption Machine > Run workflow. Download the `captions` arti
 1. Import this repo at https://vercel.com/new
 2. Add environment variables:
    - `GH_DISPATCH_TOKEN`: a fine-grained GitHub token for THIS repo only, with **Actions: Read and write**
-   - `ACCESS_CODE`: a password so strangers cannot use your Actions minutes
    - `RESULT_SECRET`: a long random string (lets the workflow send results back)
    - `SUPABASE_SERVICE_ROLE_KEY`: Supabase dashboard > Project Settings > API Keys (keep it secret, server only)
    - `SUPABASE_URL` (optional): defaults to this project's Supabase URL

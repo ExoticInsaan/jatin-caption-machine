@@ -128,9 +128,6 @@
       </div>
     </div>
 
-    <label for="code">Access code</label>
-    <input id="code" type="password" placeholder="Enter your access code">
-
     <details>
       <summary>Or use a video link instead</summary>
       <p style="margin:10px 0 0;font-size:.85rem">A link skips the editor and adds captions automatically.</p>
@@ -333,7 +330,6 @@ $("go").addEventListener("click", async () => {
   $("edVideo").pause();
   busy(true);
   const jobId = newJobId();
-  const code = $("code").value;
 
   try {
     let videoUrl = link, mode = "auto";
@@ -342,7 +338,7 @@ $("go").addEventListener("click", async () => {
       setStatus("Uploading your video...");
       const safe = (file.name.replace(/[^A-Za-z0-9._-]/g, "_").slice(-90)) || "video.mp4";
       const mime = (file.type && file.type.startsWith("video/")) ? file.type : "video/mp4";
-      const pre = await api("/api/upload-url", { kind: "input", code, jobId, filename: safe, contentType: mime });
+      const pre = await api("/api/upload-url", { kind: "input", jobId, filename: safe, contentType: mime });
       await putFile(pre.uploadUrl, file.slice(0, file.size, mime), pct => {
         $("fill").style.width = pct + "%";
         setStatus(`Uploading your video... ${Math.round(pct)}%`);
@@ -355,7 +351,7 @@ $("go").addEventListener("click", async () => {
     }
 
     setStatus("Starting...");
-    const data = await api("/api/start", { videoUrl, model: $("model").value, language: $("lang").value, code, jobId, mode });
+    const data = await api("/api/start", { videoUrl, model: $("model").value, language: $("lang").value, jobId, mode });
     setStatus(mode === "transcribe"
       ? "Listening to your video and writing captions. This usually takes 2 to 10 minutes. You can keep this page open."
       : "Adding captions. This usually takes 3 to 15 minutes. You can keep this page open.");
@@ -770,14 +766,13 @@ $("exportBtn").addEventListener("click", async () => {
   clearInterval(timer);
   $("result").style.display = "none";
   busy(true);
-  const code = $("code").value;
   try {
     const exportId = newJobId();
     setStatus("Saving your edits...", false, "status2");
-    const up = await api("/api/upload-url", { kind: "edits", code, jobId: exportId });
+    const up = await api("/api/upload-url", { kind: "edits", jobId: exportId });
     await putFile(up.uploadUrl, new Blob([JSON.stringify({ cues: live, style })], { type: "application/json" }));
     setStatus("Starting the export...", false, "status2");
-    await api("/api/start", { mode: "export", videoUrl: sourceUrl, editsUrl: up.publicUrl, code, jobId: exportId, model: "tiny", language: "" });
+    await api("/api/start", { mode: "export", videoUrl: sourceUrl, editsUrl: up.publicUrl, jobId: exportId, model: "tiny", language: "" });
     setStatus("Adding your captions to the video. This usually takes 1 to 3 minutes.", false, "status2");
     poll(exportId, "status2", "Exporting");
   } catch (e) {

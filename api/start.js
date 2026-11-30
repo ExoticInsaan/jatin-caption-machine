@@ -10,11 +10,8 @@ module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
 
   const body = req.body || {};
-  const { videoUrl, model = "small", language = "", code = "", mode = "auto", editsUrl = "" } = body;
+  const { videoUrl, model = "small", language = "", mode = "auto", editsUrl = "" } = body;
 
-  if (process.env.ACCESS_CODE && code !== process.env.ACCESS_CODE) {
-    return res.status(401).json({ error: "Wrong access code" });
-  }
   if (!/^https?:\/\/\S+$/i.test(videoUrl || "")) {
     return res.status(400).json({ error: "Please give a valid video file or link" });
   }
