@@ -1,0 +1,1 @@
+{"cues": [{"start": 0.2, "end": 2.5, "text": "Mast video hai yaar", "words": [{"t": "Mast", "s": 0.2, "e": 0.8}, {"t": "video", "s": 0.8, "e": 1.4}, {"t": "hai", "s": 1.4, "e": 1.9}, {"t": "yaar", "s": 1.9, "e": 2.5}]}], "style": {"font": "Anton", "size": 7, "hl": true, "hlColor": "#FFE600", "upper": true, "pop": true, "glow": 10, "glowColor": "#00E5FF"}}
